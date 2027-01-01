@@ -711,13 +711,29 @@ export class ShrimpSurvivorGame {
     else this.touchDirs.delete(dir);
   }
 
+  isLocalPlayerCaptured() {
+    if (this.mode === 'captured') return true;
+    if (this.runMode === 'mp_host' && this.mpMyRole === 'shrimp') {
+      const me = this.getMyMpShrimp();
+      return Boolean(me && me.state === 'captured');
+    }
+    if (this.runMode === 'mp_client' && this.mpMyRole === 'shrimp') {
+      const myId = this.net ? this.net.myId : '';
+      const snap = this.mpLatestSnap;
+      if (!snap || !Array.isArray(snap.shrimps)) return false;
+      const me = snap.shrimps.find((s) => s.p === myId);
+      return Boolean(me && me.st === 'captured');
+    }
+    return false;
+  }
+
   handleKeyDown(code) {
     const binds = getSave().settings.keybinds;
     this.keysDown.add(code);
 
-    if (this.mode === 'captured') {
-      if (code === binds.left) this.handleWiggle('left');
-      else if (code === binds.right) this.handleWiggle('right');
+    if (this.isLocalPlayerCaptured()) {
+      if (code === binds.left || code === 'KeyA' || code === 'ArrowLeft') this.handleWiggle('left');
+      else if (code === binds.right || code === 'KeyD' || code === 'ArrowRight') this.handleWiggle('right');
       else if (code === binds.skill) this.triggerSkill();
       else if (code === binds.ally) this.triggerAllyCall();
       return;

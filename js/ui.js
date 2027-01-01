@@ -431,23 +431,7 @@ export class GameUI {
       });
 
       // Allow mobile players to wiggle free directly using the bottom-left D-pad when caught
-      const isChefHotkeys =
-        this.game.mode === 'playing' &&
-        (this.game.runMode === 'chef' ||
-          ((this.game.runMode === 'mp_host' || this.game.runMode === 'mp_client') &&
-            this.game.mpMyRole === 'chef'));
-      if (isChefHotkeys) {
-        if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
-          const idx = Number(e.code.replace('Digit', '')) - 1;
-          if (CHEF_TOOLS[idx]) {
-            sound.playClick();
-            this.game.selectChefTool(CHEF_TOOLS[idx].id);
-          }
-          return;
-        }
-      }
-
-      if (this.game.mode === 'captured') {
+      if (this.game.isLocalPlayerCaptured()) {
         const horiz = active.left && !active.right ? 'left' : active.right && !active.left ? 'right' : null;
         if (horiz && horiz !== lastCaptureHoriz) {
           lastCaptureHoriz = horiz;
@@ -646,9 +630,9 @@ export class GameUI {
         }
       }
 
-      if (this.game.mode === 'captured') {
-        if (e.code === binds.left) this.flashWiggleBtn('wiggle-left-btn');
-        if (e.code === binds.right) this.flashWiggleBtn('wiggle-right-btn');
+      if (this.game.isLocalPlayerCaptured()) {
+        if (e.code === binds.left || e.code === 'KeyA' || e.code === 'ArrowLeft') this.flashWiggleBtn('wiggle-left-btn');
+        if (e.code === binds.right || e.code === 'KeyD' || e.code === 'ArrowRight') this.flashWiggleBtn('wiggle-right-btn');
       }
 
       this.game.handleKeyDown(e.code);
