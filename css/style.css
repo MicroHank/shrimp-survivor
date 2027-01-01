@@ -1941,6 +1941,20 @@ body.chef-mode-active #game-canvas {
   .capture-alert { font-size: 20px; }
   .struggle-meters { margin: 8px 0; gap: 6px; }
   .capture-tip { display: none; }
+  .chef-toolbar {
+    gap: 6px;
+    padding: 5px 7px;
+    border-radius: 16px;
+  }
+  .chef-tool-btn {
+    width: 82px;
+    min-height: 60px;
+    padding: 4px 3px;
+    border-radius: 12px;
+  }
+  .chef-tool-icon { font-size: 22px; }
+  .chef-tool-name { font-size: 11px; }
+  .chef-tool-cost { font-size: 10px; }
 }
 
 /* Chef Mode Toolbar */
@@ -2045,13 +2059,18 @@ body.chef-mode-active #game-canvas {
 
 @media (max-width: 640px) {
   .chef-toolbar {
+    width: calc(100vw - 12px);
+    max-width: 440px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 5px;
     padding: 6px;
     border-radius: 18px;
   }
   .chef-tool-btn {
-    width: 66px;
-    min-height: 76px;
+    width: 100%;
+    min-width: 0;
+    min-height: 74px;
     padding: 6px 2px;
     border-radius: 12px;
   }
@@ -2320,19 +2339,155 @@ body.chef-mode-active #game-canvas {
 .mp-score-row.is-shrimp { border-left: 4px solid #38ffea; }
 
 @media (max-width: 640px) {
-  .menu-section-card { padding: 12px; border-radius: 18px; }
+  /* Home menu compact mobile polish */
+  .overlay {
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .menu-topbar { flex-wrap: nowrap; gap: 6px; }
+  .brand-mini { font-size: 11px; padding: 6px 10px; letter-spacing: 0.05em; white-space: nowrap; }
+  .topbar-right { gap: 6px; }
+  .coin-pill { font-size: 15px; padding: 5px 11px; gap: 5px; }
+  .icon-btn { width: 40px; height: 40px; font-size: 19px; border-radius: 12px; }
+
+  .menu-center-hero { padding: 4px 0 8px; gap: 8px; margin: 8px auto; }
+  .title-sub { font-size: 13px; letter-spacing: 0.1em; }
+  .title-main { font-size: clamp(34px, 10.5vw, 46px); }
+  .hero-tagline { font-size: 13px; line-height: 1.35; }
+
+  .menu-play-hub { gap: 9px; }
+  .menu-section-card { padding: 11px 12px; border-radius: 18px; }
+  .solo-section { gap: 9px; }
+  .menu-section-title { font-size: 14px; }
+  .battle-record-pill { font-size: 12px; padding: 3px 10px; }
   .mode-cards-grid { gap: 7px; }
-  .mode-card-btn { padding: 10px 4px; border-radius: 14px; }
+  .mode-card-btn { min-height: 76px; padding: 9px 4px; border-radius: 14px; }
   .mode-card-icon { font-size: 24px; }
   .mode-card-name { font-size: 13px; }
   .mode-card-desc { font-size: 10px; }
-  .selected-banner { flex-direction: column; align-items: stretch; }
-  .selected-shrimp-pill { justify-content: center; }
-  .stage-switcher { width: 100%; justify-content: space-between; }
-  .stage-current-btn { flex: 1; }
-  .mp-section { flex-direction: column; align-items: stretch; text-align: center; }
+
+  .selected-banner { flex-direction: column; align-items: stretch; gap: 8px; }
+  .selected-shrimp-pill { justify-content: center; padding: 8px 12px; border-radius: 14px; }
+  .selected-shrimp-pill > span { font-size: 28px; }
+  .pill-info strong { font-size: 16px; }
+  .pill-info span { font-size: 12px; }
+  .stage-switcher { width: 100%; justify-content: space-between; gap: 6px; }
+  .stage-arrow-btn { width: 42px; height: 48px; font-size: 18px; border-radius: 12px; }
+  .stage-current-btn { flex: 1; min-height: 48px; padding: 6px 10px; border-radius: 12px; }
+  .stage-current-btn strong { font-size: 15px; }
+  .stage-current-btn span { font-size: 11px; }
+
+  .btn-xl { width: 100%; padding: 14px 18px; font-size: 20px; border-radius: 18px; }
+
+  .mp-section { flex-direction: column; align-items: stretch; text-align: center; gap: 9px; }
   .mp-section-info { align-items: center; }
-  .mp-enter-btn { width: 100%; }
+  .mp-enter-btn { width: 100%; padding: 12px 16px; font-size: 17px; }
+
+  /* Compact 3+2 bottom nav on portrait phone */
+  .menu-bottom-nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 7px;
+  }
+  .menu-bottom-nav .nav-card-btn {
+    flex: 1 1 calc(33.33% - 8px);
+    min-width: 96px;
+    padding: 9px 6px;
+    border-radius: 14px;
+    gap: 3px;
+  }
+  .menu-bottom-nav .nav-card-btn:last-child {
+    grid-column: auto;
+  }
+  .nav-icon { font-size: 24px; }
+  .nav-label { font-size: 13px; }
+  .nav-badge { font-size: 11px; padding: 2px 7px; }
+
+  /* In-game HUD collision-free layout on 360px+ phones */
+  .hud-top-left {
+    min-width: 0;
+    width: calc(100vw - 172px);
+    max-width: 215px;
+    padding: 7px 9px;
+    border-radius: 14px;
+  }
+  .hud-shrimp-row { gap: 7px; }
+  .hud-icon { font-size: 26px; }
+  .hud-bars { gap: 4px; }
+  .hud-name-line { font-size: 13px; gap: 4px; }
+  .lvl-badge { font-size: 11px; padding: 1px 6px; }
+  .bar-track { height: 15px; }
+  .xp-track { height: 13px; }
+  .bar-text { font-size: 10px; }
+  .hud-buffs { margin-top: 5px; gap: 4px; }
+  .buff-chip { font-size: 11px; padding: 1px 6px; }
+
+  .hud-top-right { gap: 6px; }
+  .hud-top-right .icon-btn { width: 38px; height: 38px; font-size: 17px; border-radius: 10px; }
+  .hud-coin-pill { font-size: 14px; padding: 5px 9px; }
+
+  .hud-top-center {
+    top: max(84px, calc(env(safe-area-inset-top) + 78px));
+  }
+  .timer-box { min-width: 196px; padding: 5px 12px; border-radius: 14px; }
+  .stage-name-mini { font-size: 12px; }
+  .timer-main { font-size: 20px; }
+  .game-tip-banner {
+    top: max(168px, calc(env(safe-area-inset-top) + 162px));
+    font-size: 13px;
+    padding: 7px 12px;
+    border-radius: 14px;
+  }
+  .chef-taunt-banner {
+    top: max(164px, calc(env(safe-area-inset-top) + 158px));
+    font-size: 13px;
+    padding: 6px 12px;
+  }
+  .event-banner {
+    top: max(210px, calc(env(safe-area-inset-top) + 204px));
+    font-size: 12px;
+    padding: 5px 12px;
+  }
+  .kill-feed {
+    top: max(56px, calc(env(safe-area-inset-top) + 50px));
+    max-width: 58vw;
+  }
+
+  /* Compact capture card so it never covers D-pad or skill orbs */
+  .capture-overlay {
+    width: calc(100vw - 18px);
+    bottom: max(180px, calc(env(safe-area-inset-bottom) + 174px));
+  }
+  .capture-card { padding: 11px 12px; border-radius: 18px; }
+  .capture-alert { font-size: 20px; }
+  .capture-sub { font-size: 13px; }
+  .meter-label { width: 92px; font-size: 12px; }
+  .wiggle-btn { font-size: 15px; padding: 9px 14px; }
+  .capture-tip { font-size: 12px; margin-top: 6px; }
+
+  /* Mobile modal sizing using dynamic viewport height (iOS/Android URL bar safe) */
+  .modal {
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .modal-card {
+    max-height: 90dvh;
+    padding: 15px 14px;
+    border-radius: 20px;
+  }
+  .modal-header { margin-bottom: 11px; }
+  .modal-header h2 { font-size: 21px; }
+  .modal-desc { font-size: 14px; margin-bottom: 10px; }
+  .close-btn { width: 40px; height: 40px; font-size: 20px; }
+  .ending-actions .btn,
+  .victory-actions .btn {
+    width: 100%;
+    padding: 12px 14px;
+    font-size: 17px;
+  }
+  .stat-chip { font-size: 13px; padding: 6px 10px; }
+  .stat-chip strong { font-size: 16px; }
+
+  /* P2P Lobby mobile stacking */
   .mp-nick-row { flex-direction: column; align-items: stretch; gap: 6px; }
   .mp-join-row { flex-direction: column; }
   .mp-join-row .btn { width: 100%; padding: 14px; font-size: 20px; }
