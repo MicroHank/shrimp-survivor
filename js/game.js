@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {
   HAZARD_NAMES,
   ROGUELIKE_UPGRADES,
+  STAGES,
   computePlayerStats,
   getEndingById,
   getShrimpById,
@@ -145,7 +146,10 @@ export class ShrimpSurvivorGame {
     this.collectibleTimer = 0.6;
     this.healTimer = 18;
     this.bossAttackTimer = 1.8;
-    this.counterOrbTimer = 3.2;
+    this.counterOrbTimer = 2.6;
+    this.shownCaptureTip = false;
+    this.shownCounterTip = false;
+    this.shownEnrageTip = false;
 
     this.boss = null;
     this.captureState = null;
@@ -291,6 +295,9 @@ export class ShrimpSurvivorGame {
     this.shadowDisc.visible = true;
     this.invulnTimer = 1.6;
     this.cb.onScreenFx('');
+    if (this.cb.onTip) {
+      this.cb.onTip('💡 躲開紅圈與捕具拿經驗升級，撐到倒數歸零擊敗 Boss 過關！', 5200);
+    }
     this.pushHud();
 
     // If meta headstart gives instant level-up
@@ -629,7 +636,7 @@ export class ShrimpSurvivorGame {
     }
 
     // 3. Apply impact damage (reduced by DEF)
-    const rawDmg = this.boss ? 28 : 20;
+    const rawDmg = Math.round((this.boss ? 24 : 16) + this.stageIdx * 2.4);
     const dmg = Math.max(6, Math.round(rawDmg * (1 - this.def / 100)));
     this.hp = Math.max(0, this.hp - dmg);
     this.shakeAmt = 0.65;
@@ -659,13 +666,17 @@ export class ShrimpSurvivorGame {
       escapeProgress: 0,
       hoistProgress: 0,
       lastDir: null,
-      hoistSpeed: (16 + this.stageIdx * 3.5) * this.shrimp.hoistResist,
+      hoistSpeed: (14.5 + this.stageIdx * 1.95) * this.shrimp.hoistResist,
       hoistSlowTimer: 0,
       startPos: this.pos.clone(),
     };
     this.mode = 'captured';
     this.env.triggerHumanAction(this.pos.x, 0, 'cheer', 2.0);
     this.env.spawnSurfaceRipple(this.pos.x, 0, 0xff9999);
+    if (!this.shownCaptureTip && this.cb.onTip) {
+      this.shownCaptureTip = true;
+      this.cb.onTip('💪 連按左右搖動掙脫，或按右下角「特殊技能 / 呼叫同伴」火速脫身！', 4600);
+    }
     this.cb.onScreenFx('fx-danger');
     this.cb.onCapture(this.captureState);
   }
@@ -769,7 +780,7 @@ export class ShrimpSurvivorGame {
     sound.playVictory();
     this.cb.onVictory({
       stageName: this.stage.name,
-      hasNextStage: this.stageIdx < 2,
+      hasNextStage: this.stageIdx < STAGES.length - 1,
       stats: {
         time: Math.floor(this.runTime),
         distance: Math.floor(this.distance),
@@ -784,7 +795,7 @@ export class ShrimpSurvivorGame {
   // --- Boss ---
   spawnBoss() {
     const bCfg = this.stage.boss;
-    const mesh = createBossMesh(this.stageIdx);
+    const mesh = createBossMesh(this.stageIdx, bCfg);
     mesh.position.set(0, 4.4, -7.2);
     this.worldGroup.add(mesh);
 
@@ -797,9 +808,15 @@ export class ShrimpSurvivorGame {
       phaseTime: 0,
       hitFlash: 0,
     };
+    this.counterOrbTimer = 2.0;
+    this.shownCounterTip = false;
+    this.shownEnrageTip = false;
     this.env.setBossMood(true);
     sound.playBossWarning();
     this.cb.onBossWarning(bCfg.name);
+    if (this.cb.onTip) {
+      this.cb.onTip('⚔️ Boss 現身！吃「🌟金色反擊泡泡」、呼叫同伴或施放技能把 Boss 血條歸零！', 6000);
+    }
     this.shakeAmt = 0.5;
   }
 
@@ -876,8 +893,8 @@ export class ShrimpSurvivorGame {
         targetY: ty,
         radius,
         state: 'telegraph',
-        timer: Math.max(0.65, 1.05 - this.stageIdx * 0.08) + dangerSenseBonus,
-        maxTimer: Math.max(0.65, 1.05 - this.stageIdx * 0.08) + dangerSenseBonus,
+        timer: Math.max(0.46, 1.14 - this.stageIdx * 0.068) + dangerSenseBonus,
+        maxTimer: Math.max(0.46, 1.14 - this.stageIdx * 0.068) + dangerSenseBonus,
         holdTimer: 0.36,
         dodged: false,
       });
@@ -1115,14 +1132,16 @@ export class ShrimpSurvivorGame {
         const [startInt, endInt] = this.stage.spawnInterval;
         this.spawnTimer = THREE.MathUtils.lerp(startInt, endInt, progress);
         this.spawnHazard();
-        if (progress > 0.55 && Math.random() < 0.32) {
+        const multiChance = Math.min(0.85, (this.stage.multiSpawnChance || 0.28) + progress * 0.16);
+        if (progress > 0.32 && Math.random() < multiChance) {
           this.spawnHazard();
         }
       }
     } else {
       // Boss AI
       this.boss.phaseTime += dt;
-      this.boss.mesh.position.x = Math.sin(this.boss.phaseTime * 1.15) * 3.4;
+      const swaySpd = 1.1 + this.stageIdx * 0.08;
+      this.boss.mesh.position.x = Math.sin(this.boss.phaseTime * swaySpd) * 3.4;
       this.boss.mesh.position.y = 4.35 + Math.cos(this.boss.phaseTime * 2.1) * 0.45;
       if (this.boss.hitFlash > 0) {
         this.boss.hitFlash -= dt;
@@ -1131,20 +1150,39 @@ export class ShrimpSurvivorGame {
         this.boss.mesh.scale.setScalar(1.0);
       }
 
+      const enraged = this.boss.hp < this.boss.maxHp * 0.55;
+      if (enraged && !this.shownEnrageTip) {
+        this.shownEnrageTip = true;
+        if (this.cb.onTip) {
+          this.cb.onTip('🔥 Boss 暴怒啦！攻擊變猛了，小心閃避並繼續反擊！', 4200);
+        }
+      }
+
       this.bossAttackTimer -= dt;
       if (this.bossAttackTimer <= 0) {
         this.bossAttackTimer = this.boss.attackInterval;
         const picks = this.stage.hazards;
         this.spawnHazard(picks[Math.floor(Math.random() * picks.length)]);
-        if (this.boss.hp < this.boss.maxHp * 0.55) {
+        if (enraged) {
           this.spawnHazard(picks[Math.floor(Math.random() * picks.length)]);
+          if (this.stageIdx >= 6 && Math.random() < 0.42) {
+            this.spawnHazard(picks[Math.floor(Math.random() * picks.length)]);
+          }
         }
       }
 
       this.counterOrbTimer -= dt;
       if (this.counterOrbTimer <= 0) {
-        this.counterOrbTimer = 3.4;
+        this.counterOrbTimer = 3.2;
         this.spawnCollectible('counter');
+        if (!this.shownCounterTip) {
+          this.shownCounterTip = true;
+          const newest = this.collectibles[this.collectibles.length - 1];
+          if (newest) this.floatText(newest.mesh.position, '🌟 吃我打Boss!', 'dodge');
+          if (this.cb.onTip) {
+            this.cb.onTip('🌟 金色反擊泡泡出現了！游過去撞它就能射出光束攻擊 Boss！', 4800);
+          }
+        }
       }
     }
 
@@ -1508,7 +1546,7 @@ export class ShrimpSurvivorGame {
           sound.playHeal();
         } else if (c.type === 'counter' && this.boss) {
           this.spawnBeamFX(this.pos, this.boss.mesh.position, 0xffea55);
-          this.damageBoss(115);
+          this.damageBoss(115 + (this.level - 1) * 14);
         }
         this.worldGroup.remove(c.mesh);
         this.collectibles.splice(i, 1);

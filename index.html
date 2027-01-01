@@ -54,7 +54,14 @@
               <span id="hero-shrimp-skill">技能：尾扇噴射</span>
             </div>
           </div>
-          <div class="stage-picker" id="stage-picker"></div>
+          <div class="stage-switcher" id="stage-switcher">
+            <button id="stage-prev-btn" class="stage-arrow-btn" type="button" aria-label="上一關">◀</button>
+            <button id="stage-select-trigger" class="stage-current-btn" type="button" data-open-modal="stage-modal">
+              <strong id="hero-stage-name">第 1 關：夜市魚缸</strong>
+              <span id="hero-stage-meta">★☆☆☆☆・點我選 10 關</span>
+            </button>
+            <button id="stage-next-btn" class="stage-arrow-btn" type="button" aria-label="下一關">▶</button>
+          </div>
         </div>
 
         <div class="menu-cta-row">
@@ -132,8 +139,12 @@
             <div id="hud-boss-hp-fill" class="bar-fill boss-fill"></div>
             <span class="bar-text" id="hud-boss-hp-text">1000/1000</span>
           </div>
+          <div class="boss-tip-line">🌟 吃金色反擊泡泡 / 呼叫同伴 / 放技能扣 Boss 血！</div>
         </div>
       </div>
+
+      <!-- Contextual Live Player Tip Banner -->
+      <div id="game-tip-banner" class="game-tip-banner hidden"></div>
 
       <!-- Top Right: Coins & Controls -->
       <div class="hud-top-right">
@@ -149,6 +160,7 @@
       <div id="boss-warning-banner" class="boss-warning hidden">
         <div class="warn-title">⚠️ BOSS 來襲！</div>
         <div class="warn-sub" id="boss-warning-name">阿豪師傅的黃金大抄網</div>
+        <div class="warn-tip">💡 吃「金色反擊泡泡」、呼叫同伴或放技能把 Boss 血條打到 0 就能過關！</div>
       </div>
 
       <!-- Bottom Left: Virtual D-Pad (auto-shown on mobile/narrow screens or via settings) -->
@@ -220,6 +232,21 @@
         </div>
       </div>
     </section>
+
+    <!-- Stage Selection Modal (10 Stages) -->
+    <div id="stage-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-xl">
+        <div class="modal-header">
+          <h2>🗺️ 選擇逃生關卡（共 10 關）</h2>
+          <div class="modal-header-right">
+            <span class="gallery-progress" id="stage-progress-text">已通關 0 / 10 關</span>
+            <button class="close-btn" data-close-modal="stage-modal">✕</button>
+          </div>
+        </div>
+        <p class="modal-desc">關卡依序越來越難！每關撐到倒數歸零後，擊敗關卡 Boss 即可通關並賺取豐厚獎金。</p>
+        <div id="stage-grid" class="stage-grid"></div>
+      </div>
+    </div>
 
     <!-- Shrimp Selection Modal -->
     <div id="shrimp-modal" class="modal hidden" role="dialog" aria-modal="true">

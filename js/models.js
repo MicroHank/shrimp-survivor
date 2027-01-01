@@ -586,18 +586,23 @@ export function createWarningRing(radius = 1.25) {
   return g;
 }
 
-export function createBossMesh(stageIdx = 0) {
+export function createBossMesh(stageIdx = 0, bossCfg = null) {
   const group = new THREE.Group();
+  const styles = ['net', 'rods', 'tongs', 'chopsticks'];
+  const style = (bossCfg && bossCfg.style) || styles[stageIdx % styles.length];
+  const primaryColor = (bossCfg && bossCfg.color) || (stageIdx >= 6 ? 0xff4757 : stageIdx >= 2 ? 0xffa502 : 0xffd447);
+  const emissiveColor = (bossCfg && bossCfg.emissive) || (stageIdx >= 6 ? 0x660b16 : 0x553000);
+
   const glowMat = new THREE.MeshStandardMaterial({
-    color: stageIdx === 2 ? 0xff4757 : stageIdx === 1 ? 0xffa502 : 0xffd447,
-    emissive: stageIdx === 2 ? 0x660b16 : 0x553000,
-    emissiveIntensity: 0.55,
+    color: primaryColor,
+    emissive: emissiveColor,
+    emissiveIntensity: 0.6 + Math.min(0.45, stageIdx * 0.045),
     metalness: 0.78,
     roughness: 0.2,
   });
 
-  if (stageIdx === 0) {
-    // Giant Golden Scoop Net + Chef Hand
+  if (style === 'net') {
+    // Giant Scoop Net Boss
     const rim = new THREE.Mesh(SHARED_GEO.torus, glowMat);
     rim.scale.set(2.5, 2.5, 1.3);
     group.add(rim);
@@ -607,7 +612,7 @@ export function createBossMesh(stageIdx = 0) {
       new THREE.MeshStandardMaterial({
         color: 0xfff3d1,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.5,
         wireframe: true,
         side: THREE.DoubleSide,
       })
@@ -620,7 +625,7 @@ export function createBossMesh(stageIdx = 0) {
     handle.position.set(0, 4.4, 2.0);
     handle.rotation.x = -0.3;
     group.add(handle);
-  } else if (stageIdx === 1) {
+  } else if (style === 'rods') {
     // Multi-rod Fishing Boss Rig
     const bar = new THREE.Mesh(SHARED_GEO.box, glowMat);
     bar.scale.set(5.4, 0.65, 0.9);
@@ -641,8 +646,31 @@ export function createBossMesh(stageIdx = 0) {
       bobber.position.set(i * 1.15, -1.65, 0);
       group.add(bobber);
     }
+  } else if (style === 'chopsticks') {
+    // Giant Chef Chopsticks Boss
+    const core = new THREE.Mesh(SHARED_GEO.sphere, glowMat);
+    core.scale.set(1.2, 1.05, 1.05);
+    core.position.set(0, 2.2, 0);
+    group.add(core);
+
+    [-1, 1].forEach((side) => {
+      const stick = new THREE.Mesh(
+        SHARED_GEO.cone,
+        new THREE.MeshStandardMaterial({ color: 0x3b2217, roughness: 0.35, metalness: 0.2 })
+      );
+      stick.scale.set(0.28, 6.2, 0.28);
+      stick.rotation.z = Math.PI + side * 0.24;
+      stick.position.set(side * 1.35, -0.35, 0);
+      group.add(stick);
+
+      const band = new THREE.Mesh(SHARED_GEO.cyl, glowMat);
+      band.scale.set(0.29, 0.85, 0.29);
+      band.position.set(side * 1.9, 1.85, 0);
+      band.rotation.z = side * 0.24;
+      group.add(band);
+    });
   } else {
-    // Twin Titanium Teppanyaki Tongs + Fiery Core
+    // Twin Titanium Tongs + Glowing Core
     const core = new THREE.Mesh(SHARED_GEO.sphere, glowMat);
     core.scale.set(1.3, 1.1, 1.1);
     core.position.set(0, 1.8, 0);
@@ -663,6 +691,27 @@ export function createBossMesh(stageIdx = 0) {
       tip.position.set(side * 1.35, -2.5, 0);
       group.add(tip);
     });
+  }
+
+  // Menacing aura halo ring(s) for mid-late stage Bosses
+  if (stageIdx >= 5) {
+    const aura = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: primaryColor, transparent: true, opacity: 0.72 })
+    );
+    aura.scale.set(3.2, 3.2, 0.6);
+    aura.position.set(0, 1.4, -0.5);
+    group.add(aura);
+  }
+  if (stageIdx >= 8) {
+    const aura2 = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0xffd447, transparent: true, opacity: 0.75 })
+    );
+    aura2.scale.set(3.85, 3.85, 0.5);
+    aura2.rotation.x = Math.PI * 0.35;
+    aura2.position.set(0, 1.4, -0.5);
+    group.add(aura2);
   }
 
   return group;
@@ -719,18 +768,25 @@ export function createCollectibleMesh(type) {
       new THREE.MeshStandardMaterial({
         color: 0xffea55,
         emissive: 0xff8800,
-        emissiveIntensity: 1.0,
+        emissiveIntensity: 1.1,
         roughness: 0.1,
       })
     );
-    star.scale.setScalar(0.45);
+    star.scale.setScalar(0.54);
     g.add(star);
     const halo = new THREE.Mesh(
       SHARED_GEO.torus,
       new THREE.MeshBasicMaterial({ color: 0xff5e57 })
     );
-    halo.scale.set(0.7, 0.7, 0.7);
+    halo.scale.set(0.85, 0.85, 0.85);
     g.add(halo);
+    const halo2 = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0xffe566 })
+    );
+    halo2.scale.set(0.85, 0.85, 0.85);
+    halo2.rotation.y = Math.PI * 0.5;
+    g.add(halo2);
   }
   return g;
 }

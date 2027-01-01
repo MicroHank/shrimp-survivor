@@ -15,6 +15,7 @@ const game = new ShrimpSurvivorGame(canvas, {
   onFloatText: (x, y, text, cls) => ui && ui.spawnFloatText(x, y, text, cls),
   onScreenFx: (cls) => ui && ui.setScreenFx(cls),
   onBossWarning: (name) => ui && ui.showBossWarning(name),
+  onTip: (text, dur) => ui && ui.showTip(text, dur),
 });
 
 ui = new GameUI(game);

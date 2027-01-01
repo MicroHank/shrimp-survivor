@@ -78,6 +78,26 @@ export class GameUI {
       this.startStage(getSave().selectedStage);
     });
 
+    // Stage quick prev/next switcher on Main Menu
+    $('stage-prev-btn').addEventListener('click', () => {
+      const save = getSave();
+      const idx = (save.selectedStage - 1 + STAGES.length) % STAGES.length;
+      save.selectedStage = idx;
+      persistSave();
+      sound.playClick();
+      this.game.setPreview(save.selectedShrimp, idx);
+      this.refreshMenu();
+    });
+    $('stage-next-btn').addEventListener('click', () => {
+      const save = getSave();
+      const idx = (save.selectedStage + 1) % STAGES.length;
+      save.selectedStage = idx;
+      persistSave();
+      sound.playClick();
+      this.game.setPreview(save.selectedShrimp, idx);
+      this.refreshMenu();
+    });
+
     // Sound toggle buttons
     const toggleSound = () => {
       sound.unlock();
@@ -392,6 +412,7 @@ export class GameUI {
   }
 
   openModal(id) {
+    if (id === 'stage-modal') this.renderStages();
     if (id === 'shrimp-modal') this.renderShrimps();
     if (id === 'meta-modal') this.renderMeta();
     if (id === 'gallery-modal') this.renderGallery();
@@ -418,6 +439,7 @@ export class GameUI {
     $('hud-overlay').classList.remove('hidden');
     $('capture-overlay').classList.add('hidden');
     $('boss-warning-banner').classList.add('hidden');
+    this.hideTip();
     this.syncKeybindBadges();
     const sh = getShrimpById(getSave().selectedShrimp);
     $('skill-orb-icon').textContent = sh.skill.icon;
@@ -428,6 +450,7 @@ export class GameUI {
   showMenu() {
     $('hud-overlay').classList.add('hidden');
     $('capture-overlay').classList.add('hidden');
+    this.hideTip();
     $('menu-overlay').classList.remove('hidden');
     this.game.returnToMenu();
     this.refreshMenu();
@@ -456,23 +479,49 @@ export class GameUI {
     $('meta-level-badge').textContent = `Lv.${getTotalMetaLevels()}`;
     $('ending-count-badge').textContent = `${save.unlockedEndings.length}/${ENDINGS.length}`;
 
-    // Stage picker
-    const picker = $('stage-picker');
-    picker.innerHTML = '';
+    // Stage switcher summary (clamp safely if save had an old stage index)
+    if (save.selectedStage < 0 || save.selectedStage >= STAGES.length) {
+      save.selectedStage = 0;
+    }
+    const st = STAGES[save.selectedStage];
+    const clearedMark = save.clearedStages.includes(save.selectedStage) ? ' ✓已通關' : '';
+    $('hero-stage-name').textContent = st.shortName;
+    $('hero-stage-meta').textContent = `${st.difficulty || ''}${clearedMark}・點我選 ${STAGES.length} 關`;
+  }
+
+  renderStages() {
+    const save = getSave();
+    const grid = $('stage-grid');
+    grid.innerHTML = '';
+    $('stage-progress-text').textContent = `已通關 ${save.clearedStages.length} / ${STAGES.length} 關`;
+
     STAGES.forEach((st, idx) => {
-      const btn = document.createElement('button');
-      btn.className = 'stage-tab';
-      if (save.selectedStage === idx) btn.classList.add('active');
-      if (save.clearedStages.includes(idx)) btn.classList.add('cleared');
-      btn.textContent = st.shortName;
-      btn.addEventListener('click', () => {
+      const active = save.selectedStage === idx;
+      const cleared = save.clearedStages.includes(idx);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `stage-card ${active ? 'active' : ''} ${cleared ? 'cleared' : ''}`;
+      card.innerHTML = `
+        <div class="stage-card-top">
+          <span class="stage-num-pill">STAGE ${idx + 1}</span>
+          <span class="stage-diff-pill">${st.difficulty || ''}</span>
+        </div>
+        <div class="stage-card-name">${st.name}</div>
+        <div class="stage-card-boss">👹 Boss：${st.boss.name}（${st.boss.maxHp} HP）</div>
+        <div class="stage-card-meta">
+          <span>⏱️ ${formatClock(st.duration)}</span>
+          <span>🪙 獎金 +${st.boss.reward}</span>
+          ${cleared ? '<span class="stage-cleared-tag">✓ 已通關</span>' : ''}
+        </div>
+      `;
+      card.addEventListener('click', () => {
         save.selectedStage = idx;
         persistSave();
         sound.playClick();
         this.game.setPreview(save.selectedShrimp, idx);
-        this.refreshMenu();
+        this.closeModal('stage-modal');
       });
-      picker.appendChild(btn);
+      grid.appendChild(card);
     });
   }
 
@@ -824,7 +873,28 @@ export class GameUI {
     const el = $('boss-warning-banner');
     $('boss-warning-name').textContent = bossName;
     el.classList.remove('hidden');
-    setTimeout(() => el.classList.add('hidden'), 2600);
+    setTimeout(() => el.classList.add('hidden'), 3600);
+  }
+
+  showTip(text, durationMs = 4500) {
+    const el = $('game-tip-banner');
+    if (!el) return;
+    if (this.tipTimer) clearTimeout(this.tipTimer);
+    el.textContent = text;
+    el.classList.remove('hidden');
+    this.tipTimer = setTimeout(() => {
+      el.classList.add('hidden');
+      this.tipTimer = null;
+    }, durationMs);
+  }
+
+  hideTip() {
+    const el = $('game-tip-banner');
+    if (this.tipTimer) {
+      clearTimeout(this.tipTimer);
+      this.tipTimer = null;
+    }
+    if (el) el.classList.add('hidden');
   }
 
   spawnFloatText(x, y, text, cls) {

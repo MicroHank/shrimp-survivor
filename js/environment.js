@@ -224,11 +224,18 @@ export class TankEnvironment {
     this.humans = [];
 
     const rolePools = [
-      ['chef', 'customer', 'kid', 'customer', 'chef', 'kid'],
-      ['angler', 'customer', 'angler', 'angler', 'customer', 'angler'],
-      ['chef', 'customer', 'chef', 'chef', 'customer', 'chef'],
+      ['chef', 'customer', 'kid', 'customer', 'chef', 'kid'],           // 1 夜市魚缸
+      ['chef', 'customer', 'chef', 'customer', 'kid', 'chef'],          // 2 百元熱炒
+      ['angler', 'customer', 'angler', 'angler', 'customer', 'angler'], // 3 釣蝦場
+      ['angler', 'chef', 'customer', 'angler', 'chef', 'customer'],     // 4 漁港拍賣
+      ['customer', 'kid', 'customer', 'chef', 'kid', 'customer'],       // 5 火鍋冰槽
+      ['chef', 'customer', 'chef', 'customer', 'chef', 'customer'],     // 6 炭火燒烤
+      ['chef', 'customer', 'chef', 'chef', 'customer', 'chef'],         // 7 高級日料
+      ['chef', 'customer', 'chef', 'chef', 'customer', 'chef'],         // 8 鐵板燒
+      ['chef', 'chef', 'customer', 'angler', 'chef', 'kid'],            // 9 辦桌巨桶
+      ['chef', 'chef', 'chef', 'chef', 'chef', 'chef'],                 // 10 地獄廚房
     ];
-    const roles = rolePools[stageIdx] || rolePools[0];
+    const roles = rolePools[stageIdx % rolePools.length] || rolePools[0];
 
     const slots = [
       // Left rim (facing +X into the pool)
