@@ -72,6 +72,48 @@ export class ShrimpSurvivorGame {
     this.shieldGroup = new THREE.Group();
     this.scene.add(this.shieldGroup);
 
+    // Unmistakable 3D player marker for AI Battle Royale mode
+    this.playerMarkerGroup = new THREE.Group();
+    this.playerMarkerGroup.visible = false;
+
+    this.playerMarkerInnerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.14, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x38ffea,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.playerMarkerInnerRing.rotation.x = -Math.PI * 0.5;
+    this.playerMarkerInnerRing.position.y = -0.35;
+    this.playerMarkerGroup.add(this.playerMarkerInnerRing);
+
+    this.playerMarkerOuterRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.18, 1.30, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xffdf59,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.playerMarkerOuterRing.rotation.x = -Math.PI * 0.5;
+    this.playerMarkerOuterRing.position.y = -0.34;
+    this.playerMarkerGroup.add(this.playerMarkerOuterRing);
+
+    this.playerMarkerArrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.44, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffe45e })
+    );
+    this.playerMarkerArrow.rotation.x = Math.PI;
+    this.playerMarkerArrow.position.y = 1.25;
+    this.playerMarkerGroup.add(this.playerMarkerArrow);
+
+    this.scene.add(this.playerMarkerGroup);
+
     // State
     this.mode = 'menu'; // menu | playing | paused | levelup | captured | ending | victory
     this.time = 0;
@@ -301,6 +343,26 @@ export class ShrimpSurvivorGame {
     }
   }
 
+  updatePlayerMarker() {
+    const show = this.runMode === 'battle' && (this.mode === 'playing' || this.mode === 'captured');
+    this.playerMarkerGroup.visible = show;
+    if (!show) return;
+    this.playerMarkerGroup.position.copy(this.pos);
+    const pulse = 1 + Math.sin(this.time * 5.2) * 0.07;
+    this.playerMarkerInnerRing.scale.setScalar(pulse);
+    this.playerMarkerOuterRing.scale.setScalar(1 + Math.sin(this.time * 5.2 + 0.9) * 0.09);
+    this.playerMarkerArrow.position.y = 1.22 + Math.sin(this.time * 6.5) * 0.14;
+    this.playerMarkerArrow.rotation.y = this.time * 2.6;
+  }
+
+  resetPlayerVisuals() {
+    this.playerMarkerGroup.visible = false;
+    this.shadowDisc.material.color.setHex(0x000d14);
+    this.shadowDisc.material.opacity = 0.48;
+    if (this.playerMesh) this.playerMesh.scale.setScalar(1.0);
+    if (this.cb.onRivalTags) this.cb.onRivalTags([]);
+  }
+
   setPreview(speciesId, stageIdx) {
     this.stageIdx = stageIdx;
     this.stage = getStageByIndex(stageIdx);
@@ -333,14 +395,18 @@ export class ShrimpSurvivorGame {
       this.chefPunishCd = 0;
       this.chefPunishDelay = 0;
       this.timeLeft = 0;
+      this.playerMesh.scale.setScalar(1.08);
+      this.shadowDisc.material.color.setHex(0x38ffea);
+      this.shadowDisc.material.opacity = 0.58;
     } else {
       this.initNpcShrimps(8);
-      if (this.cb.onRivalTags) this.cb.onRivalTags([]);
+      this.resetPlayerVisuals();
     }
 
     this.bgCaptureTimer = 4.5;
     this.mode = 'playing';
     this.shadowDisc.visible = true;
+    this.updatePlayerMarker();
     this.invulnTimer = 1.6;
     sound.setBgmDuck(false);
     sound.setBgmTrack('play', { stageIdx: this.stageIdx, enraged: false });
@@ -370,6 +436,7 @@ export class ShrimpSurvivorGame {
     this.env.setBossMood(false);
     this.env.setEventMood(null);
     this.mode = 'menu';
+    this.resetPlayerVisuals();
     this.setPreview(getSave().selectedShrimp, getSave().selectedStage);
     sound.setBgmDuck(false);
     sound.setBgmTrack('menu');
@@ -857,6 +924,7 @@ export class ShrimpSurvivorGame {
   // --- Ending & Victory ---
   triggerEnding(causeKind = null) {
     this.mode = 'ending';
+    this.resetPlayerVisuals();
     this.cb.onScreenFx('');
     this.cb.onCapture(null);
 
@@ -921,11 +989,11 @@ export class ShrimpSurvivorGame {
 
   triggerBattleVictory() {
     this.mode = 'victory';
+    this.resetPlayerVisuals();
     this.env.setBossMood(false);
     this.env.setEventMood(null);
     this.cb.onScreenFx('');
     this.cb.onCapture(null);
-    if (this.cb.onRivalTags) this.cb.onRivalTags([]);
 
     const bonusCoins = Math.round((250 + this.stageIdx * 60 + this.battleKills * 35) * this.coinMult);
     this.runCoins += bonusCoins;
@@ -952,6 +1020,7 @@ export class ShrimpSurvivorGame {
 
   triggerVictory() {
     this.mode = 'victory';
+    this.resetPlayerVisuals();
     this.env.setBossMood(false);
     this.cb.onScreenFx('');
     this.cb.onCapture(null);
@@ -1336,8 +1405,13 @@ export class ShrimpSurvivorGame {
       }
 
       this.updateAllies(dt);
-      this.updateNpcShrimps(dt, 2.5);
-      this.updateBackgroundCaptures(dt);
+      this.updatePlayerMarker();
+      if (this.runMode === 'battle') {
+        this.pushBattleTags();
+      } else {
+        this.updateNpcShrimps(dt, 2.5);
+        this.updateBackgroundCaptures(dt);
+      }
       this.updateEffects(dt);
       this.cb.onCapture(cs);
 
@@ -1411,6 +1485,7 @@ export class ShrimpSurvivorGame {
     this.shadowDisc.position.set(this.pos.x, 0.05, this.pos.z);
     const shScale = Math.max(0.45, 1.15 - this.pos.y * 0.12);
     this.shadowDisc.scale.setScalar(shScale);
+    this.updatePlayerMarker();
 
     // Orbiting bubble shields
     this.shieldGroup.position.copy(this.pos);
@@ -2140,7 +2215,7 @@ export class ShrimpSurvivorGame {
 
     chosen.forEach((prof, idx) => {
       const sh = getShrimpById(prof.speciesId);
-      const mesh = createShrimpMesh(prof.speciesId, 0.92, prof.accessoryId);
+      const mesh = createShrimpMesh(prof.speciesId, 0.84, prof.accessoryId);
       const spreadX = -4.6 + (idx / Math.max(1, count - 1)) * 9.2;
       const y = 1.4 + (idx % 3) * 1.15;
       const z = (Math.random() - 0.5) * 0.6;
@@ -2327,7 +2402,6 @@ export class ShrimpSurvivorGame {
   }
 
   updateAiRivals(dt) {
-    const tags = [];
     for (const ai of this.aiRivals) {
       if (ai.state === 'eliminated') continue;
       ai.invulnTimer = Math.max(0, ai.invulnTimer - dt);
@@ -2487,7 +2561,16 @@ export class ShrimpSurvivorGame {
         ai.mesh.visible = !(ai.invulnTimer > 0 && Math.floor(this.time * 16) % 2 === 0);
         animateShrimp(ai.mesh, this.time + ai.phase, ai.starTimer > 0 ? 2.1 : 1.15, 0);
       }
+    }
 
+    this.pushBattleTags();
+  }
+
+  pushBattleTags() {
+    if (!this.cb.onRivalTags) return;
+    const tags = [];
+    for (const ai of this.aiRivals) {
+      if (ai.state === 'eliminated') continue;
       const scr = this.projectToScreen(new THREE.Vector3(ai.pos.x, ai.pos.y + 0.9, ai.pos.z));
       tags.push({
         id: ai.id,
@@ -2500,7 +2583,19 @@ export class ShrimpSurvivorGame {
       });
     }
 
-    if (this.cb.onRivalTags) this.cb.onRivalTags(tags);
+    const pScr = this.projectToScreen(new THREE.Vector3(this.pos.x, this.pos.y + 1.38, this.pos.z));
+    tags.push({
+      id: 'player_self',
+      isPlayer: true,
+      name: this.mode === 'captured' ? '🆘 你（快掙脫!）' : '⭐ 你',
+      x: pScr.x,
+      y: pScr.y,
+      hpPct: Math.max(0, Math.round((this.hp / this.maxHp) * 100)),
+      personality: 'player',
+      state: this.mode === 'captured' ? 'captured' : 'alive',
+    });
+
+    this.cb.onRivalTags(tags);
   }
 
   pushHud() {

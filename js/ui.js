@@ -1065,10 +1065,15 @@ export class GameUI {
         el.innerHTML = `<div class="rival-name"></div><div class="rival-hp-bar"><div class="rival-hp-fill"></div></div>`;
         box.appendChild(el);
       }
-      el.className = `rival-tag ${t.personality} ${t.state === 'captured' ? 'caught' : ''}`;
+      if (t.isPlayer) {
+        el.className = `rival-tag is-player ${t.state === 'captured' ? 'caught' : ''}`;
+        el.firstElementChild.textContent = t.name;
+      } else {
+        el.className = `rival-tag ${t.personality} ${t.state === 'captured' ? 'caught' : ''}`;
+        el.firstElementChild.textContent = t.state === 'captured' ? `🆘 ${t.name}` : t.name;
+      }
       el.style.left = `${t.x}px`;
       el.style.top = `${t.y}px`;
-      el.firstElementChild.textContent = t.state === 'captured' ? `🆘 ${t.name}` : t.name;
       el.lastElementChild.firstElementChild.style.width = `${t.hpPct}%`;
     });
     for (const [id, el] of existing.entries()) {
