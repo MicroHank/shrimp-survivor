@@ -827,17 +827,6 @@ export class GameUI {
       comboEl.classList.add('hidden');
     }
 
-    // Active buffs chips
-    const buffsEl = $('hud-buffs');
-    const buffKeys = Object.keys(data.upgrades);
-    buffsEl.innerHTML = buffKeys
-      .map((id) => {
-        const u = ROGUELIKE_UPGRADES.find((x) => x.id === id);
-        if (!u) return '';
-        return `<span class="buff-chip">${u.icon} ${data.upgrades[id]}</span>`;
-      })
-      .join('');
-
     // Active buffs chips (Roguelike upgrades + live field power-up / debuff timers)
     const buffsEl = $('hud-buffs');
     const upgChips = Object.keys(data.upgrades)
