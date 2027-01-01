@@ -158,7 +158,7 @@ export class MultiplayerManager {
       let notice = '';
       if (assignedRole === 'chef' && this.getChefCount(conn.peer) >= MAX_CHEFS) {
         assignedRole = 'shrimp';
-        notice = '老闆名額已滿（最多 2 位），已自動安排為活蝦！';
+        notice = '客人名額已滿（最多 2 位），已自動安排為活蝦！';
       }
       const entry = {
         id: conn.peer,
@@ -183,11 +183,11 @@ export class MultiplayerManager {
       if (!p) return;
       const desired = msg.role === 'chef' ? 'chef' : 'shrimp';
       if (desired === 'chef' && this.getChefCount(p.id) >= MAX_CHEFS) {
-        this.sendTo(conn.peer, { type: 'notice', text: '👨‍🍳 老闆名額已滿（最多 2 位）！' });
+        this.sendTo(conn.peer, { type: 'notice', text: '🍽️ 客人名額已滿（最多 2 位）！' });
         return;
       }
       p.role = desired;
-      this.broadcastLobby(`${p.name} 切換為${desired === 'chef' ? '👨‍🍳 老闆' : '🦐 活蝦'}`);
+      this.broadcastLobby(`${p.name} 切換為${desired === 'chef' ? '🍽️ 客人' : '🦐 活蝦'}`);
       return;
     }
 
@@ -341,11 +341,11 @@ export class MultiplayerManager {
       const me = this.getMyPlayer();
       if (!me) return false;
       if (desired === 'chef' && this.getChefCount(me.id) >= MAX_CHEFS) {
-        this.emitStatus('👨‍🍳 老闆名額已滿（最多 2 位）！', true);
+        this.emitStatus('🍽️ 客人名額已滿（最多 2 位）！', true);
         return false;
       }
       me.role = desired;
-      this.broadcastLobby(`${me.name} 切換為${desired === 'chef' ? '👨‍🍳 老闆' : '🦐 活蝦'}`);
+      this.broadcastLobby(`${me.name} 切換為${desired === 'chef' ? '🍽️ 客人' : '🦐 活蝦'}`);
       return true;
     }
     if (this.mode === 'client') {

@@ -659,7 +659,7 @@ export class ShrimpSurvivorGame {
     this.cb.onScreenFx('');
     if (this.cb.onTip) {
       const tipMsg = this.runMode === 'chef'
-        ? '👨‍🍳 流水蝦開張！點擊水面下網抓光 8 隻活蝦；點正在掙扎的蝦可猛拉加速上鍋！（數字鍵 1~5 換工具）'
+        ? '🍽️ 流水蝦入座！點擊水面下網抓光 8 隻活蝦；點正在掙扎的蝦可猛拉加速上鍋！（數字鍵 1~5 換工具）'
         : this.runMode === 'battle'
           ? '⚔️ 8蝦大逃殺開戰！撞飛對手推進紅圈，小心智慧主廚預判包夾，活到最後吃雞！'
           : '💡 躲開紅圈與捕具拿經驗升級，撐到倒數歸零擊敗 Boss 過關！';
@@ -3120,7 +3120,7 @@ export class ShrimpSurvivorGame {
 
     this.mpChefs = chefPlayers.map((p) => ({
       peerId: p.id,
-      name: p.name || '老闆',
+      name: p.name || '客人',
       energy: 100,
       maxEnergy: 100,
       selectedTool: CHEF_TOOLS[0].id,
@@ -3232,8 +3232,8 @@ export class ShrimpSurvivorGame {
     if (this.cb.onTip) {
       this.cb.onTip(
         this.mpMyRole === 'chef'
-          ? `👨‍🍳 連線開張！${this.mpChefs.length} 位老闆 vs ${this.mpShrimps.length} 隻活蝦（${shrimpPlayers.length} 真人＋${needAi} AI），點擊水面抓光牠們！`
-          : `🦐 連線逃生！對抗 ${this.mpChefs.length > 0 ? `${this.mpChefs.length} 位真人老闆` : 'AI 智慧主廚'}，活到時間歸零就贏！`,
+          ? `🍽️ 連線開吃！${this.mpChefs.length} 位客人 vs ${this.mpShrimps.length} 隻活蝦（${shrimpPlayers.length} 真人＋${needAi} AI），點擊水面抓光牠們！`
+          : `🦐 連線逃生！對抗 ${this.mpChefs.length > 0 ? `${this.mpChefs.length} 位真人客人` : 'AI 餓肚客人'}，活到時間歸零就贏！`,
         6200
       );
     }
@@ -3273,7 +3273,7 @@ export class ShrimpSurvivorGame {
     if (this.cb.onTip) {
       this.cb.onTip(
         this.mpMyRole === 'chef'
-          ? '👨‍🍳 已連線當老闆！點擊水面下網抓蝦，數字鍵 1~5 切換工具！'
+          ? '🍽️ 已連線當客人！點擊水面下網抓蝦，數字鍵 1~5 切換工具！'
           : '🦐 已連線當活蝦！方向鍵逃跑，被抓時連按左右或按技能掙脫！',
         6200
       );
@@ -3510,7 +3510,7 @@ export class ShrimpSurvivorGame {
     if (!this.chefRushTriggered && this.timeLeft <= 20) {
       this.chefRushTriggered = true;
       this.emitMpEvent({ kind: 'rush' });
-      this.emitMpEvent({ kind: 'taunt', text: '🔥 最後 20 秒！尖峰時刻，老闆灶火回復加速！' });
+      this.emitMpEvent({ kind: 'taunt', text: '🔥 最後 20 秒！尖峰時刻，客人灶火回復加速！' });
     }
 
     const regen = this.chefRushTriggered ? 34 : 24;

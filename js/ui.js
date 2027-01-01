@@ -754,13 +754,13 @@ export class GameUI {
     $('mode-chef-btn').classList.toggle('active', isChef);
 
     if (isChef) {
-      $('hero-shrimp-icon').textContent = '👨‍🍳';
-      $('hero-shrimp-name').textContent = '流水蝦大老闆';
+      $('hero-shrimp-icon').textContent = '🍽️';
+      $('hero-shrimp-name').textContent = '流水蝦客人';
       $('hero-shrimp-skill').textContent = '點擊水面下網抓 8 隻 AI 活蝦！';
-      $('start-game-btn').innerHTML = '<span>👨‍🍳 開店營業！狂撈活蝦</span>';
+      $('start-game-btn').innerHTML = '<span>🍽️ 入座開吃！狂撈活蝦</span>';
       const cStats = save.chefStats || { wins: 0, caught: 0, games: 0 };
       const pill = $('battle-record-pill');
-      pill.textContent = `👨‍🍳 清缸 ${cStats.wins} 勝 ・ 🍽️ 料理 ${cStats.caught} 隻`;
+      pill.textContent = `🍽️ 清缸 ${cStats.wins} 勝 ・ 🦐 料理 ${cStats.caught} 隻`;
       pill.classList.remove('hidden');
     } else {
       $('start-game-btn').innerHTML = isBattle
@@ -1066,8 +1066,8 @@ export class GameUI {
   // --- Callbacks from 3D Engine ---
   updateHud(data) {
     if (data.runMode === 'chef') {
-      $('hud-shrimp-icon').textContent = '👨‍🍳';
-      $('hud-shrimp-name').textContent = '流水蝦大老闆';
+      $('hud-shrimp-icon').textContent = '🍽️';
+      $('hud-shrimp-name').textContent = '流水蝦客人';
       $('hud-level').textContent = `上桌 ${data.chefCaught}/${data.chefTotal}`;
       const ePct = Math.max(0, Math.min(100, (data.chefEnergy / Math.max(1, data.chefMaxEnergy)) * 100));
       $('hud-hp-fill').style.width = `${ePct}%`;
@@ -1075,7 +1075,7 @@ export class GameUI {
       const pPct = Math.max(0, Math.min(100, (data.chefCaught / Math.max(1, data.chefTotal)) * 100));
       $('hud-xp-fill').style.width = `${pPct}%`;
       $('hud-xp-text').textContent = `🍽️ 進度 ${data.chefCaught}/${data.chefTotal}`;
-      $('hud-stage-name').textContent = `👨‍🍳 流水蝦老闆・剩餘 ${data.aliveCount}/${data.chefTotal} 隻`;
+      $('hud-stage-name').textContent = `🍽️ 流水蝦客人・剩餘 ${data.aliveCount}/${data.chefTotal} 隻`;
       $('hud-timer').textContent = formatClock(data.timeLeft);
       $('hud-distance').textContent = `${data.chefCaught}/${data.chefTotal}`;
       $('hud-coins').textContent = data.coins;
@@ -1308,7 +1308,7 @@ export class GameUI {
         : '😂 本局落敗！再揪一場報仇！';
       $('victory-subtitle').textContent =
         mpWinner === 'chef'
-          ? '👨‍🍳 流水蝦老闆陣營勝出，魚缸清空大豐收！'
+          ? '🍽️ 流水蝦客人陣營勝出，魚缸清空大豐收！'
           : mpWinner === 'shrimp_br'
             ? '🦐 活蝦大逃殺結束，恭喜最後的倖存蝦！'
             : `🦐 活蝦陣營撐過時限，共有 ${stats.alive}/${stats.total} 隻成功活下來！`;
@@ -1340,17 +1340,17 @@ export class GameUI {
     if (isChefResult) {
       const escaped = Math.max(0, chefTotal - chefCaught);
       $('victory-title').textContent = isChefWin
-        ? '🏆 清缸神廚！滿漢全席大豐收！'
-        : '😭 營業結束！被活蝦戲耍的老闆...';
+        ? '🏆 清缸吃飽！滿漢全席大豐收！'
+        : '😭 用餐時間到！被活蝦戲耍的餓肚客人...';
       $('victory-subtitle').textContent = isChefWin
         ? `你成功把 ${chefCaught} 隻活蝦全部端上桌啦！剩餘 ${stats.timeLeft} 秒！`
         : `還有 ${escaped} 隻滑溜活蝦在魚缸裡嘲笑你…下次記得先用電棒麻痺或猛拉！`;
       $('victory-next-btn').classList.add('hidden');
       $('victory-stats').innerHTML = `
-        <div class="stat-chip">營業耗時<strong>${formatClock(stats.time)}</strong></div>
+        <div class="stat-chip">用餐耗時<strong>${formatClock(stats.time)}</strong></div>
         <div class="stat-chip">料理隻數<strong>${chefCaught}/${chefTotal} 隻</strong></div>
         <div class="stat-chip">清缸獎金<strong>+${stats.bonusCoins} 🪙</strong></div>
-        <div class="stat-chip">本局營業額<strong>+${stats.coins} 🪙</strong></div>
+        <div class="stat-chip">本局獎勵<strong>+${stats.coins} 🪙</strong></div>
       `;
       $('victory-modal').classList.remove('hidden');
       return;
@@ -1513,7 +1513,7 @@ export class GameUI {
     listEl.innerHTML = state.players
       .map((p) => {
         const isMe = p.id === state.myId;
-        const badge = p.role === 'chef' ? '👨‍🍳 老闆' : '🦐 活蝦';
+        const badge = p.role === 'chef' ? '🍽️ 客人' : '🦐 活蝦';
         const crown = p.isHost ? '👑 ' : '';
         return `<div class="mp-player-row ${p.role === 'chef' ? 'is-chef' : ''} ${isMe ? 'is-me' : ''}">
           <span>${crown}${p.name}${isMe ? '（你）' : ''}</span>
@@ -1525,8 +1525,8 @@ export class GameUI {
     const aiFill = Math.max(0, 8 - shrimpCount);
     $('mp-fill-hint').textContent =
       chefCount === 0
-        ? `🤖 無真人老闆，將由智慧主廚 AI 上場＋自動補 ${aiFill} 隻 AI 活蝦！`
-        : `🤖 ${chefCount} 位老闆 vs ${shrimpCount} 位真人活蝦＋自動補 ${aiFill} 隻 AI 活蝦（共 8 隻）`;
+        ? `🤖 無真人客人，將由 AI 餓肚客人上場＋自動補 ${aiFill} 隻 AI 活蝦！`
+        : `🤖 ${chefCount} 位客人 vs ${shrimpCount} 位真人活蝦＋自動補 ${aiFill} 隻 AI 活蝦（共 8 隻）`;
 
     const startBtn = $('mp-start-btn');
     startBtn.disabled = !state.isHost;

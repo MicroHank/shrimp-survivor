@@ -53,7 +53,7 @@
         <div class="mode-switcher" role="tablist" aria-label="遊戲模式切換">
           <button id="mode-campaign-btn" class="mode-tab-btn active" type="button" role="tab">🎯 10 關闖關</button>
           <button id="mode-battle-btn" class="mode-tab-btn" type="button" role="tab">⚔️ AI 大逃殺（8蝦吃雞）</button>
-          <button id="mode-chef-btn" class="mode-tab-btn" type="button" role="tab">👨‍🍳 當流水蝦老闆</button>
+          <button id="mode-chef-btn" class="mode-tab-btn" type="button" role="tab">🍽️ 當流水蝦客人</button>
         </div>
         <div id="battle-record-pill" class="battle-record-pill hidden">🏆 吃雞 0 勝 ・ 😈 陷害 0 隻</div>
 
@@ -201,7 +201,7 @@
       </div>
 
       <!-- Bottom Center: Chef Mode Toolbar -->
-      <div id="chef-toolbar" class="chef-toolbar hidden" aria-label="老闆捕撈工具列"></div>
+      <div id="chef-toolbar" class="chef-toolbar hidden" aria-label="客人捕撈工具列"></div>
 
       <!-- Bottom Right: Special Skill & Call Allies Buttons (Required) -->
       <div class="hud-bottom-right" id="action-buttons">
@@ -467,7 +467,7 @@
           <h2>🌐 房號 P2P 連線對戰</h2>
           <button class="close-btn" data-close-modal="mp-lobby-modal">✕</button>
         </div>
-        <p class="modal-desc">純前端 WebRTC 連線（免伺服器）！最多同時 <strong>2 位流水蝦老闆</strong>，其餘玩家當活蝦，不足 8 隻自動補 AI 活蝦！</p>
+        <p class="modal-desc">純前端 WebRTC 連線（免伺服器）！最多同時 <strong>2 位流水蝦客人</strong>，其餘玩家當活蝦，不足 8 隻自動補 AI 活蝦！</p>
 
         <div class="mp-nick-row">
           <label for="mp-nickname-input">你的暱稱：</label>
@@ -499,8 +499,8 @@
               <small>閃紅圈、撞對手、拚存活</small>
             </button>
             <button id="mp-role-chef-btn" class="mp-role-btn" type="button">
-              <span class="mp-role-icon">👨‍🍳</span>
-              <strong>當流水蝦老闆（<span id="mp-chef-count">0</span>/2）</strong>
+              <span class="mp-role-icon">🍽️</span>
+              <strong>當流水蝦客人（<span id="mp-chef-count">0</span>/2）</strong>
               <small>點擊水面下網抓光活蝦！</small>
             </button>
           </div>
