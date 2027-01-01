@@ -51,6 +51,10 @@ export class ShrimpSurvivorGame {
     this.camera.lookAt(0, 2.2, -5.5);
 
     this.env = new TankEnvironment(this.scene);
+    this.playCamZ = 8.4;
+    this.overviewCamZ = 8.95;
+    this.isPortraitView = false;
+    this.updateResponsiveCameraProjection(window.innerWidth, window.innerHeight);
 
     // Dynamic entity containers
     this.worldGroup = new THREE.Group();
@@ -199,11 +203,31 @@ export class ShrimpSurvivorGame {
     this.startLoop();
   }
 
+  updateResponsiveCameraProjection(w = window.innerWidth, h = window.innerHeight) {
+    const aspect = w / Math.max(1, h);
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 1.0
+      ? THREE.MathUtils.clamp(56 + (1.0 - aspect) * 40, 56, 78)
+      : 56;
+    this.camera.updateProjectionMatrix();
+
+    // Ensure full playable horizontal bounds [-5.4, +5.4] stay visible on narrow portrait phones
+    const halfW = 5.95;
+    const tanHalfV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const neededZ = halfW / Math.max(0.18, tanHalfV * aspect);
+
+    this.playCamZ = Math.max(8.4, Math.min(20.5, neededZ));
+    this.overviewCamZ = Math.max(8.95, Math.min(21.5, neededZ));
+    this.isPortraitView = aspect < 0.9;
+    if (this.env && this.env.setPortraitFog) {
+      this.env.setPortraitFog(this.isPortraitView);
+    }
+  }
+
   handleResize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.updateResponsiveCameraProjection(w, h);
     this.renderer.setSize(w, h);
   };
 
@@ -1528,7 +1552,7 @@ export class ShrimpSurvivorGame {
         animateShrimp(this.playerMesh, this.time, 1.0, 0);
         this.shadowDisc.position.set(this.playerMesh.position.x, 0.05, this.playerMesh.position.z);
       }
-      this.camera.position.set(Math.sin(this.time * 0.32) * 2.2, 3.35, 7.2);
+      this.camera.position.set(Math.sin(this.time * 0.32) * (this.isPortraitView ? 1.1 : 2.2), 3.35, Math.max(7.2, this.playCamZ * 0.62));
       this.camera.lookAt(0, 2.85, -3.2);
       this.bgCaptureTimer -= dt;
       if (this.bgCaptureTimer <= 0) {
@@ -1675,7 +1699,7 @@ export class ShrimpSurvivorGame {
       this.camera.position.set(
         (Math.random() - 0.5) * this.shakeAmt,
         3.35 + (Math.random() - 0.5) * this.shakeAmt,
-        8.95
+        this.overviewCamZ
       );
       this.camera.lookAt(0, 2.7, 0);
       this.pushHud();
@@ -1782,11 +1806,11 @@ export class ShrimpSurvivorGame {
 
       // Tension zoom camera
       this.camera.position.set(
-        this.pos.x * 0.45 + (Math.random() - 0.5) * this.shakeAmt,
+        this.pos.x * (this.isPortraitView ? 0.14 : 0.45) + (Math.random() - 0.5) * this.shakeAmt,
         3.2 + (Math.random() - 0.5) * this.shakeAmt,
-        6.2
+        Math.max(6.2, this.playCamZ * 0.76)
       );
-      this.camera.lookAt(this.pos.x * 0.5, this.pos.y, 0);
+      this.camera.lookAt(this.pos.x * (this.isPortraitView ? 0.18 : 0.5), this.pos.y, 0);
       this.pushHud();
       return;
     }
@@ -1969,10 +1993,12 @@ export class ShrimpSurvivorGame {
     this.updateEffects(dt);
 
     // Camera follows subtly (elevated lookAt so humans above the water surface stay in view)
-    this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, this.pos.x * 0.35, dt * 4) + (Math.random() - 0.5) * this.shakeAmt;
+    const followX = this.isPortraitView ? 0.06 : 0.35;
+    const lookFollowX = this.isPortraitView ? 0.04 : 0.2;
+    this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, this.pos.x * followX, dt * 4) + (Math.random() - 0.5) * this.shakeAmt;
     this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, 2.75 + this.pos.y * 0.25, dt * 4) + (Math.random() - 0.5) * this.shakeAmt;
-    this.camera.position.z = 8.4;
-    this.camera.lookAt(this.pos.x * 0.2, 2.55 + this.pos.y * 0.16, -5.2);
+    this.camera.position.z = this.playCamZ;
+    this.camera.lookAt(this.pos.x * lookFollowX, 2.55 + this.pos.y * 0.16, -5.2);
 
     this.pushHud();
   }
@@ -3888,7 +3914,7 @@ export class ShrimpSurvivorGame {
 
     const snap = this.mpLatestSnap;
     if (!snap) {
-      this.camera.position.set(0, 3.35, 8.95);
+      this.camera.position.set(0, 3.35, this.overviewCamZ);
       this.camera.lookAt(0, 2.7, 0);
       return;
     }
@@ -3984,7 +4010,7 @@ export class ShrimpSurvivorGame {
     }
 
     // Camera & Markers
-    this.camera.position.set(0, 3.35, 8.95);
+    this.camera.position.set(0, 3.35, this.overviewCamZ);
     this.camera.lookAt(0, 2.7, 0);
 
     // Show teammate chef reticle if 2 chefs exist
@@ -4099,7 +4125,7 @@ export class ShrimpSurvivorGame {
   }
 
   updateMpCameraAndMarkers() {
-    this.camera.position.set(0, 3.35, 8.95);
+    this.camera.position.set(0, 3.35, this.overviewCamZ);
     this.camera.lookAt(0, 2.7, 0);
 
     if (this.mpMyRole === 'chef') {

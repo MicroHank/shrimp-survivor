@@ -46,9 +46,9 @@ export class TankEnvironment {
       roughness: 0.52,
       metalness: 0.12,
     });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 90), this.floorMat);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 106), this.floorMat);
     floor.rotation.x = -Math.PI * 0.5;
-    floor.position.set(0, 0, -28);
+    floor.position.set(0, 0, -24);
     floor.receiveShadow = true;
     this.group.add(floor);
     this.floorMesh = floor;
@@ -61,17 +61,17 @@ export class TankEnvironment {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const surface = new THREE.Mesh(new THREE.PlaneGeometry(24, 90, 16, 20), this.surfaceMat);
+    const surface = new THREE.Mesh(new THREE.PlaneGeometry(24, 106, 16, 20), this.surfaceMat);
     surface.rotation.x = Math.PI * 0.5;
-    surface.position.set(0, 6.2, -28);
+    surface.position.set(0, 6.2, -24);
     this.group.add(surface);
     this.surface = surface;
 
     // Tank top rim bars & hanging restaurant/pond lamps
     const rimMat = new THREE.MeshStandardMaterial({ color: 0x2f4352, roughness: 0.45, metalness: 0.55 });
     [-7.1, 7.1].forEach((rx) => {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.28, 90), rimMat);
-      rail.position.set(rx, 6.24, -28);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.28, 106), rimMat);
+      rail.position.set(rx, 6.24, -24);
       this.group.add(rail);
     });
     const backRail = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.28, 0.65), rimMat);
@@ -129,9 +129,9 @@ export class TankEnvironment {
       depthWrite: false,
     });
     [-7.2, 7.2].forEach((x) => {
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(90, 6.4), wallMat);
+      const wall = new THREE.Mesh(new THREE.PlaneGeometry(106, 6.4), wallMat);
       wall.rotation.y = Math.PI * 0.5;
-      wall.position.set(x, 3.1, -28);
+      wall.position.set(x, 3.1, -24);
       this.group.add(wall);
     });
 
@@ -310,10 +310,17 @@ export class TankEnvironment {
     this.ripples.push({ mesh, age: 0, dur: 0.95 });
   }
 
+  setPortraitFog(isPortrait) {
+    this.isPortraitFog = Boolean(isPortrait);
+    if (this.scene && this.scene.fog && !this.eventBlackout) {
+      this.scene.fog.density = this.isPortraitFog ? 0.015 : 0.022;
+    }
+  }
+
   applyStagePalette(palette, stageIdx = 0) {
     this.savedPalette = palette;
     this.scene.background = new THREE.Color(palette.bg);
-    this.scene.fog = new THREE.FogExp2(palette.fog, 0.022);
+    this.scene.fog = new THREE.FogExp2(palette.fog, this.isPortraitFog ? 0.015 : 0.022);
     this.surfaceMat.color.setHex(palette.waterTop);
     this.hemiLight.color.setHex(palette.ambient);
     this.hemiLight.intensity = 1.05;
