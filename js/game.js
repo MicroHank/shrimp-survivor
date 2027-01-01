@@ -1,0 +1,1635 @@
+// Core 3D game engine for 我是一隻倖存蝦
+import * as THREE from 'three';
+import {
+  HAZARD_NAMES,
+  ROGUELIKE_UPGRADES,
+  computePlayerStats,
+  getEndingById,
+  getShrimpById,
+  getStageByIndex,
+} from './data.js';
+import {
+  animateShrimp,
+  createAllyShrimpMesh,
+  createBossMesh,
+  createBubbleSphere,
+  createCollectibleMesh,
+  createHazardMesh,
+  createShrimpMesh,
+  createWarningRing,
+} from './models.js';
+import { TankEnvironment } from './environment.js';
+import { sound } from './audio.js';
+import { addCoins, getSave, markStageCleared, recordRunStats, unlockEnding } from './storage.js';
+
+const BOUNDS = { minX: -5.4, maxX: 5.4, minY: 0.85, maxY: 5.05 };
+
+export class ShrimpSurvivorGame {
+  constructor(canvas, callbacks) {
+    this.canvas = canvas;
+    this.cb = callbacks; // { onHud, onLevelUp, onCapture, onEnding, onVictory, onFloatText, onScreenFx, onBossWarning }
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 140);
+    this.camera.position.set(0, 3.6, 8.6);
+    this.camera.lookAt(0, 2.2, -5.5);
+
+    this.env = new TankEnvironment(this.scene);
+
+    // Dynamic entity containers
+    this.worldGroup = new THREE.Group();
+    this.scene.add(this.worldGroup);
+
+    // Player shadow disc for crisp 3D depth perception
+    this.shadowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.92, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x000d14,
+        transparent: true,
+        opacity: 0.48,
+      })
+    );
+    this.shadowDisc.rotation.x = -Math.PI * 0.5;
+    this.shadowDisc.position.y = 0.05;
+    this.scene.add(this.shadowDisc);
+
+    // Player mesh holder
+    this.playerMesh = null;
+    this.shieldGroup = new THREE.Group();
+    this.scene.add(this.shieldGroup);
+
+    // State
+    this.mode = 'menu'; // menu | playing | paused | levelup | captured | ending | victory
+    this.time = 0;
+    this.lastFrame = 0;
+    this.rafId = 0;
+
+    // Input state
+    this.keysDown = new Set();
+    this.touchDirs = new Set();
+
+    // Run state
+    this.resetRunState();
+    this.setPreview(getSave().selectedShrimp, getSave().selectedStage);
+
+    window.addEventListener('resize', this.handleResize);
+    this.startLoop();
+  }
+
+  handleResize = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  resetRunState() {
+    this.shrimp = getShrimpById(getSave().selectedShrimp);
+    this.stageIdx = getSave().selectedStage;
+    this.stage = getStageByIndex(this.stageIdx);
+    this.baseStats = computePlayerStats(this.shrimp, getSave().metaLevels);
+
+    this.pos = new THREE.Vector3(0, 2.2, 0);
+    this.vel = new THREE.Vector2(0, 0);
+    this.hp = this.baseStats.maxHp;
+    this.maxHp = this.baseStats.maxHp;
+    this.def = this.baseStats.def;
+    this.speed = this.baseStats.speed;
+    this.escapePower = this.baseStats.escape;
+    this.skillCdMax = this.baseStats.skillCooldown;
+    this.allyCdMax = this.baseStats.allyCooldown;
+    this.skillCd = 0;
+    this.allyCd = 0;
+    this.coinMult = this.baseStats.coinMult;
+    this.xpMult = this.baseStats.xpMult;
+    this.allyCount = this.baseStats.allyCount;
+    this.allyPower = this.baseStats.allyPower;
+    this.hitboxScale = this.shrimp.hitboxScale;
+
+    this.level = 1;
+    this.xp = 0;
+    this.xpNeed = 40;
+    this.pendingLevelUps = this.baseStats.startLevel > 1 ? 1 : 0;
+    this.upgrades = {};
+
+    this.runTime = 0;
+    this.timeLeft = this.stage.duration;
+    this.distance = 0;
+    this.runCoins = 0;
+    this.dodges = 0;
+    this.nearMisses = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.escapesCount = 0;
+
+    this.invulnTimer = 0;
+    this.dashTimer = 0;
+    this.stealthTimer = 0;
+    this.speedBoostTimer = 0;
+    this.chiliTimer = 2.0;
+    this.decoyCd = 0;
+    this.shieldCharges = 0;
+    this.shieldRegenTimer = 0;
+    this.shakeAmt = 0;
+
+    this.spawnTimer = 1.1;
+    this.collectibleTimer = 0.6;
+    this.healTimer = 18;
+    this.bossAttackTimer = 1.8;
+    this.counterOrbTimer = 3.2;
+
+    this.boss = null;
+    this.captureState = null;
+
+    this.hazards = [];
+    this.collectibles = [];
+    this.allies = [];
+    this.npcShrimps = [];
+    this.bgCaptures = [];
+    this.bgCaptureTimer = 4.2;
+    this.fxRings = [];
+    this.beams = [];
+    this.decoys = [];
+  }
+
+  clearWorld() {
+    while (this.worldGroup.children.length > 0) {
+      this.worldGroup.remove(this.worldGroup.children[0]);
+    }
+    while (this.shieldGroup.children.length > 0) {
+      this.shieldGroup.remove(this.shieldGroup.children[0]);
+    }
+    this.hazards = [];
+    this.collectibles = [];
+    this.allies = [];
+    this.npcShrimps = [];
+    this.bgCaptures = [];
+    this.fxRings = [];
+    this.beams = [];
+    this.decoys = [];
+    this.boss = null;
+  }
+
+  initNpcShrimps(count = 8) {
+    this.npcShrimps.forEach((n) => this.worldGroup.remove(n.mesh));
+    this.npcShrimps = [];
+    for (let i = 0; i < count; i++) {
+      this.spawnNpcShrimp(-24 + Math.random() * 26);
+    }
+  }
+
+  spawnNpcShrimp(zPos = -26) {
+    const speciesPool = ['white', 'white', 'thai', 'tiger', 'crystal'];
+    const speciesId = speciesPool[Math.floor(Math.random() * speciesPool.length)];
+    const baseScale = 0.66 + Math.random() * 0.2;
+    const mesh = createShrimpMesh(speciesId, baseScale);
+    const x = BOUNDS.minX + 0.6 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.2);
+    const y = BOUNDS.minY + 0.35 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.8);
+    mesh.position.set(x, y, zPos);
+    this.worldGroup.add(mesh);
+
+    this.npcShrimps.push({
+      mesh,
+      speciesId,
+      baseScale,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      swimPhase: Math.random() * Math.PI * 2,
+      state: 'swimming', // swimming | panic | caught
+      targetX: x,
+      targetY: y,
+      wanderTimer: 0.8 + Math.random() * 2.0,
+      caughtBy: null,
+      screamDone: false,
+    });
+  }
+
+  startBackgroundCapture() {
+    const candidates = this.npcShrimps.filter(
+      (n) => n.state !== 'caught' && n.mesh.position.z < -2.8 && n.mesh.position.z > -18
+    );
+    if (!candidates.length) return;
+    const npc = candidates[Math.floor(Math.random() * candidates.length)];
+    const toolPool = ['scoop_net', 'hand', 'tongs', 'hook'];
+    const kind = toolPool[Math.floor(Math.random() * toolPool.length)];
+    const toolMesh = createHazardMesh(kind);
+    const tx = npc.mesh.position.x;
+    const ty = npc.mesh.position.y;
+    const tz = npc.mesh.position.z;
+    toolMesh.position.set(tx, 9.6, tz);
+    this.worldGroup.add(toolMesh);
+
+    this.env.triggerHumanAction(tx, tz, 'scoop', 2.0);
+    this.env.spawnSurfaceRipple(tx, tz, 0xcff8ff);
+
+    this.bgCaptures.push({
+      kind,
+      mesh: toolMesh,
+      targetNpc: npc,
+      tx,
+      ty,
+      tz,
+      state: 'plunge', // plunge | grab | hoist
+      holdTimer: 0.22,
+    });
+  }
+
+  rebuildPlayerMesh(speciesId) {
+    if (this.playerMesh) {
+      this.scene.remove(this.playerMesh);
+    }
+    this.playerMesh = createShrimpMesh(speciesId, 1.0);
+    this.scene.add(this.playerMesh);
+  }
+
+  rebuildShieldBubbles() {
+    while (this.shieldGroup.children.length > 0) {
+      this.shieldGroup.remove(this.shieldGroup.children[0]);
+    }
+    const maxShields = this.upgrades.bubble_shield || 0;
+    for (let i = 0; i < this.shieldCharges; i++) {
+      const b = createBubbleSphere(0.32);
+      b.scale.setScalar(0.34);
+      b.userData = { angle: (i / Math.max(1, maxShields)) * Math.PI * 2 };
+      this.shieldGroup.add(b);
+    }
+  }
+
+  setPreview(speciesId, stageIdx) {
+    this.stageIdx = stageIdx;
+    this.stage = getStageByIndex(stageIdx);
+    this.env.applyStagePalette(this.stage.palette, stageIdx);
+    this.rebuildPlayerMesh(speciesId);
+    if (this.mode === 'menu') {
+      this.pos.set(0, 2.35, 0);
+      this.playerMesh.position.copy(this.pos);
+      this.initNpcShrimps(7);
+      this.bgCaptureTimer = 3.2;
+    }
+  }
+
+  startRun(stageIdx = getSave().selectedStage) {
+    getSave().selectedStage = stageIdx;
+    this.clearWorld();
+    this.resetRunState();
+    this.env.applyStagePalette(this.stage.palette, this.stageIdx);
+    this.env.setBossMood(false);
+    this.rebuildPlayerMesh(this.shrimp.id);
+    this.initNpcShrimps(8);
+    this.bgCaptureTimer = 4.5;
+    this.mode = 'playing';
+    this.shadowDisc.visible = true;
+    this.invulnTimer = 1.6;
+    this.cb.onScreenFx('');
+    this.pushHud();
+
+    // If meta headstart gives instant level-up
+    if (this.pendingLevelUps > 0) {
+      setTimeout(() => {
+        if (this.mode === 'playing') this.triggerLevelUp();
+      }, 450);
+    }
+  }
+
+  returnToMenu() {
+    this.clearWorld();
+    this.captureState = null;
+    this.env.setBossMood(false);
+    this.mode = 'menu';
+    this.setPreview(getSave().selectedShrimp, getSave().selectedStage);
+    this.cb.onScreenFx('');
+    this.cb.onCapture(null);
+  }
+
+  togglePause() {
+    if (this.mode === 'playing' || this.mode === 'captured') {
+      this.prevMode = this.mode;
+      this.mode = 'paused';
+      return true;
+    } else if (this.mode === 'paused') {
+      this.mode = this.prevMode || 'playing';
+      this.lastFrame = performance.now();
+      return false;
+    }
+    return false;
+  }
+
+  setTouchDir(dir, active) {
+    if (active) this.touchDirs.add(dir);
+    else this.touchDirs.delete(dir);
+  }
+
+  handleKeyDown(code) {
+    const binds = getSave().settings.keybinds;
+    this.keysDown.add(code);
+
+    if (this.mode === 'captured') {
+      if (code === binds.left) this.handleWiggle('left');
+      else if (code === binds.right) this.handleWiggle('right');
+      else if (code === binds.skill) this.triggerSkill();
+      else if (code === binds.ally) this.triggerAllyCall();
+      return;
+    }
+
+    if (this.mode === 'playing') {
+      if (code === binds.skill) this.triggerSkill();
+      else if (code === binds.ally) this.triggerAllyCall();
+    }
+  }
+
+  handleKeyUp(code) {
+    this.keysDown.delete(code);
+  }
+
+  isDirPressed(dir) {
+    const binds = getSave().settings.keybinds;
+    return this.keysDown.has(binds[dir]) || this.touchDirs.has(dir);
+  }
+
+  // Convert 3D world position to screen pixel coords for floating text
+  projectToScreen(vec) {
+    const v = vec.clone().project(this.camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+    };
+  }
+
+  floatText(worldPos, text, cls = 'xp') {
+    const p = this.projectToScreen(worldPos);
+    this.cb.onFloatText(p.x, p.y, text, cls);
+  }
+
+  spawnRingFX(pos, colorHex, maxScale = 4.5, dur = 0.45) {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.72, 26),
+      new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+      })
+    );
+    ring.position.copy(pos);
+    this.worldGroup.add(ring);
+    this.fxRings.push({ mesh: ring, age: 0, dur, maxScale });
+  }
+
+  spawnBeamFX(from, to, colorHex = 0xffe566) {
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const len = dir.length();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, len, 8),
+      new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 })
+    );
+    beam.position.copy(from).addScaledVector(dir, 0.5);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    this.worldGroup.add(beam);
+    this.beams.push({ mesh: beam, age: 0, dur: 0.3 });
+  }
+
+  // --- Combat / Progression ---
+  gainXP(amount, srcPos = this.pos) {
+    const gain = Math.round(amount * this.xpMult * (1 + (this.upgrades.feast || 0) * 0.25));
+    this.xp += gain;
+    if (this.xp >= this.xpNeed && this.mode === 'playing') {
+      this.triggerLevelUp();
+    }
+    return gain;
+  }
+
+  gainCoins(amount, srcPos = this.pos) {
+    const gain = Math.max(1, Math.round(amount * this.coinMult * (1 + (this.upgrades.feast || 0) * 0.25)));
+    this.runCoins += gain;
+    this.floatText(srcPos, `+${gain} 🪙`, 'coin');
+    sound.playCoin();
+    return gain;
+  }
+
+  triggerLevelUp() {
+    this.xp = Math.max(0, this.xp - this.xpNeed);
+    this.level += 1;
+    this.xpNeed = Math.round(this.xpNeed * 1.28 + 22);
+    this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
+    sound.playLevelUp();
+
+    // Pick 3 random available upgrades
+    const pool = ROGUELIKE_UPGRADES.filter((u) => (this.upgrades[u.id] || 0) < u.maxLv);
+    const choices = [];
+    const copy = [...pool];
+    while (choices.length < 3 && copy.length > 0) {
+      const idx = Math.floor(Math.random() * copy.length);
+      choices.push(copy.splice(idx, 1)[0]);
+    }
+    if (choices.length === 0) {
+      // Fallback heal & coins
+      this.hp = Math.min(this.maxHp, this.hp + 25);
+      this.gainCoins(20, this.pos);
+      return;
+    }
+    this.mode = 'levelup';
+    this.cb.onLevelUp(choices, this.upgrades);
+  }
+
+  applyUpgrade(upgradeId) {
+    const cur = (this.upgrades[upgradeId] || 0) + 1;
+    this.upgrades[upgradeId] = cur;
+
+    if (upgradeId === 'slippery') {
+      this.speed *= 1.15;
+      this.hitboxScale *= 0.92;
+    } else if (upgradeId === 'carapace') {
+      this.maxHp += 25;
+      this.hp = Math.min(this.maxHp, this.hp + 25);
+      this.def = Math.min(72, this.def + 12);
+    } else if (upgradeId === 'frenzy_tail') {
+      this.escapePower *= 1.25;
+    } else if (upgradeId === 'bubble_shield') {
+      this.shieldCharges = Math.min(cur, this.shieldCharges + 1);
+      this.rebuildShieldBubbles();
+    } else if (upgradeId === 'ally_boost') {
+      this.allyCount += 2;
+      this.allyCdMax = Math.max(4.0, this.allyCdMax * 0.8);
+    } else if (upgradeId === 'skill_haste') {
+      this.skillCdMax = Math.max(3.2, this.skillCdMax * 0.82);
+    } else if (upgradeId === 'feast') {
+      this.hp = Math.min(this.maxHp, this.hp + Math.round(this.maxHp * 0.35));
+      sound.playHeal();
+    } else if (upgradeId === 'decoy_shed') {
+      this.decoyCd = 0;
+    }
+
+    this.mode = 'playing';
+    this.lastFrame = performance.now();
+    this.floatText(this.pos, '強化完成！', 'heal');
+    this.pushHud();
+  }
+
+  // --- Active Skill (Bottom-Right Button) ---
+  triggerSkill() {
+    if ((this.mode !== 'playing' && this.mode !== 'captured') || this.skillCd > 0) return;
+    this.skillCd = this.skillCdMax;
+    const id = this.shrimp.id;
+    const powerMult = 1 + (this.upgrades.skill_haste || 0) * 0.25;
+    sound.playSkill(id);
+
+    if (id === 'white') {
+      this.dashTimer = 0.55;
+      this.invulnTimer = Math.max(this.invulnTimer, 1.35);
+      this.spawnRingFX(this.pos, 0x62f2ff, 4.0, 0.38);
+      this.floatText(this.pos, '尾扇噴射！', 'dodge');
+      if (this.mode === 'captured') {
+        this.addEscapeProgress(55 * powerMult);
+      }
+    } else if (id === 'thai') {
+      this.spawnRingFX(this.pos, 0x2e9dff, 6.2, 0.48);
+      this.shakeAmt = 0.45;
+      this.repelHazards(6.2);
+      if (this.boss) this.damageBoss(160 * powerMult);
+      this.floatText(this.pos, '雙螯反夾！', 'boss');
+      if (this.mode === 'captured') {
+        this.completeEscape(2.0);
+      }
+    } else if (id === 'tiger') {
+      this.stealthTimer = 3.0;
+      this.speedBoostTimer = Math.max(this.speedBoostTimer, 3.0);
+      this.invulnTimer = Math.max(this.invulnTimer, 1.8);
+      this.spawnRingFX(this.pos, 0x6ef08f, 5.2, 0.55);
+      this.floatText(this.pos, '墨藻煙幕！', 'dodge');
+      if (this.mode === 'captured') {
+        this.captureState.hoistSlowTimer = 2.6;
+        this.addEscapeProgress(60 * powerMult);
+      }
+    } else if (id === 'mantis') {
+      this.spawnRingFX(this.pos, 0x36f5c9, 7.5, 0.5);
+      this.shakeAmt = 0.72;
+      this.repelHazards(8.0);
+      if (this.boss) this.damageBoss(240 * powerMult);
+      this.floatText(this.pos, '空蝕音爆拳！', 'boss');
+      if (this.mode === 'captured') {
+        this.completeEscape(2.4);
+      }
+    } else if (id === 'crystal') {
+      this.spawnAllies(8, true);
+      this.magnetizeAllCollectibles();
+      this.floatText(this.pos, '百蝦大暴走！', 'ally');
+      if (this.mode === 'captured') {
+        this.completeEscape(2.2);
+      }
+    }
+
+    // Static shock synergy
+    if (this.upgrades.static_shock) {
+      this.triggerStaticShock();
+    }
+    this.pushHud();
+  }
+
+  // --- Call Allies (Bottom-Right Button) ---
+  triggerAllyCall() {
+    if ((this.mode !== 'playing' && this.mode !== 'captured') || this.allyCd > 0) return;
+    this.allyCd = this.allyCdMax;
+    sound.playAllyCall();
+    this.spawnAllies(this.allyCount, false);
+    this.floatText(this.pos, `蝦友來救駕 x${this.allyCount}！`, 'ally');
+    if (this.mode === 'captured') {
+      this.addEscapeProgress(42 * this.allyPower);
+      this.captureState.hoistProgress = Math.max(0, this.captureState.hoistProgress - 16);
+    }
+    this.pushHud();
+  }
+
+  spawnAllies(count, isStampede) {
+    const shouts = ['咬他!', '放開老大!', '蝦幫衝啊!', '剪斷它!', '別烤我大哥!'];
+    for (let i = 0; i < count; i++) {
+      const mesh = createAllyShrimpMesh();
+      const startX = (Math.random() - 0.5) * 10;
+      const startY = 0.8 + Math.random() * 4.2;
+      mesh.position.set(startX, startY, 6 + Math.random() * 3.5);
+      this.worldGroup.add(mesh);
+      this.allies.push({
+        mesh,
+        life: isStampede ? 4.4 : 3.6,
+        speed: 14 + Math.random() * 4,
+        hitBossDone: false,
+        shouted: false,
+        shoutText: shouts[i % shouts.length],
+        offsetX: (Math.random() - 0.5) * 2.2,
+        offsetY: (Math.random() - 0.5) * 1.4,
+      });
+    }
+  }
+
+  repelHazards(radius) {
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      if (h.state === 'captured_tool') continue;
+      const dist = Math.hypot(h.targetX - this.pos.x, h.targetY - this.pos.y);
+      const zDist = Math.abs((h.mesh ? h.mesh.position.z : 0) - this.pos.z);
+      if (dist <= radius && zDist < 5.5) {
+        this.destroyHazard(i, true);
+      }
+    }
+  }
+
+  triggerStaticShock() {
+    const lv = this.upgrades.static_shock || 0;
+    this.spawnRingFX(this.pos, 0xffe566, 6.4, 0.36);
+    this.repelHazards(5.2 + lv * 0.8);
+    if (this.boss) this.damageBoss(75 + lv * 55);
+    this.floatText(this.pos, '⚡ 海鮮電擊！', 'dodge');
+  }
+
+  magnetizeAllCollectibles() {
+    for (const c of this.collectibles) {
+      c.magnetized = true;
+    }
+  }
+
+  // --- Capture & Struggle ---
+  triggerCapture(hazardIndex) {
+    if (this.invulnTimer > 0 || this.mode !== 'playing') return;
+
+    // 1. Check Bubble Shield
+    if (this.shieldCharges > 0) {
+      this.shieldCharges -= 1;
+      this.shieldRegenTimer = 12;
+      this.rebuildShieldBubbles();
+      this.invulnTimer = 1.6;
+      sound.playShieldBlock();
+      this.spawnRingFX(this.pos, 0x8be9ff, 3.8, 0.4);
+      this.floatText(this.pos, '🫧 泡泡盾擋下！', 'shield');
+      if (hazardIndex >= 0) this.destroyHazard(hazardIndex, false);
+      return;
+    }
+
+    // 2. Check Decoy Shed (Auto shell escape)
+    if (this.upgrades.decoy_shed && this.decoyCd <= 0) {
+      const lv = this.upgrades.decoy_shed;
+      this.decoyCd = Math.max(9, 24 - lv * 5);
+      this.invulnTimer = 2.1;
+      const decoy = createShrimpMesh(this.shrimp.id, 0.92);
+      decoy.position.copy(this.pos);
+      this.worldGroup.add(decoy);
+      this.decoys.push({ mesh: decoy, age: 0, dur: 1.8 });
+      sound.playEscapeSuccess();
+      this.floatText(this.pos, '✨ 蛻殼金蟬脫殼！', 'escape');
+      if (hazardIndex >= 0) this.destroyHazard(hazardIndex, false);
+      return;
+    }
+
+    // 3. Apply impact damage (reduced by DEF)
+    const rawDmg = this.boss ? 28 : 20;
+    const dmg = Math.max(6, Math.round(rawDmg * (1 - this.def / 100)));
+    this.hp = Math.max(0, this.hp - dmg);
+    this.shakeAmt = 0.65;
+    sound.playCaptureSnap();
+    this.floatText(this.pos, `-${dmg} HP`, 'damage');
+
+    if (this.hp <= 0) {
+      this.triggerEnding();
+      return;
+    }
+
+    // Enter capture struggle state
+    const h = hazardIndex >= 0 ? this.hazards[hazardIndex] : null;
+    if (h) {
+      h.state = 'captured_tool';
+      if (h.ring) {
+        this.worldGroup.remove(h.ring);
+        h.ring = null;
+      }
+    }
+
+    const toolKind = h ? h.kind : 'boss';
+    this.captureState = {
+      toolKind,
+      toolLabel: `被「${HAZARD_NAMES[toolKind] || '人類大撈網'}」抓住了！`,
+      hazardRef: h,
+      escapeProgress: 0,
+      hoistProgress: 0,
+      lastDir: null,
+      hoistSpeed: (16 + this.stageIdx * 3.5) * this.shrimp.hoistResist,
+      hoistSlowTimer: 0,
+      startPos: this.pos.clone(),
+    };
+    this.mode = 'captured';
+    this.env.triggerHumanAction(this.pos.x, 0, 'cheer', 2.0);
+    this.env.spawnSurfaceRipple(this.pos.x, 0, 0xff9999);
+    this.cb.onScreenFx('fx-danger');
+    this.cb.onCapture(this.captureState);
+  }
+
+  handleWiggle(dir) {
+    if (this.mode !== 'captured' || !this.captureState) return;
+    const isAlternate = this.captureState.lastDir !== dir;
+    this.captureState.lastDir = dir;
+    const mult = isAlternate ? 1.15 : 0.45;
+    const gain = this.escapePower * mult;
+    this.addEscapeProgress(gain);
+    this.shakeAmt = Math.max(this.shakeAmt, 0.28);
+    this.pos.x += dir === 'left' ? -0.18 : 0.18;
+    sound.playWiggle();
+    this.cb.onCapture(this.captureState);
+  }
+
+  addEscapeProgress(amount) {
+    if (!this.captureState) return;
+    this.captureState.escapeProgress = Math.min(100, this.captureState.escapeProgress + amount);
+    if (this.captureState.escapeProgress >= 100) {
+      this.completeEscape(this.shrimp.escapeBurst ? 3.0 : 2.2);
+    }
+  }
+
+  completeEscape(invulnSec = 2.2) {
+    if (this.captureState && this.captureState.hazardRef) {
+      const idx = this.hazards.indexOf(this.captureState.hazardRef);
+      if (idx >= 0) this.destroyHazard(idx, false);
+    }
+    this.captureState = null;
+    this.mode = 'playing';
+    this.invulnTimer = Math.max(this.invulnTimer, invulnSec);
+    if (this.shrimp.escapeBurst) this.speedBoostTimer = Math.max(this.speedBoostTimer, 3.0);
+    this.escapesCount += 1;
+    this.pos.y = Math.min(this.pos.y, 3.6);
+    sound.playEscapeSuccess();
+    this.spawnRingFX(this.pos, 0x67ff9a, 5.2, 0.45);
+    this.floatText(this.pos, '掙脫成功！+25 XP', 'escape');
+    this.gainXP(25, this.pos);
+    this.cb.onScreenFx('fx-heal');
+    setTimeout(() => {
+      if (this.mode === 'playing') this.cb.onScreenFx('');
+    }, 450);
+    this.cb.onCapture(null);
+    if (this.upgrades.static_shock) {
+      this.triggerStaticShock();
+    }
+  }
+
+  // --- Ending & Victory ---
+  triggerEnding() {
+    this.mode = 'ending';
+    this.cb.onScreenFx('');
+    this.cb.onCapture(null);
+
+    // Choose ending with preference for stage's themed dishes and un-unlocked ones!
+    const save = getSave();
+    const preferred = this.stage.preferredEndings || [];
+    const uncollectedPref = preferred.filter((id) => !save.unlockedEndings.includes(id));
+    let endingId;
+    if (uncollectedPref.length > 0 && Math.random() < 0.72) {
+      endingId = uncollectedPref[Math.floor(Math.random() * uncollectedPref.length)];
+    } else if (Math.random() < 0.65) {
+      endingId = preferred[Math.floor(Math.random() * preferred.length)];
+    } else {
+      const allIds = ['grilled', 'salt_baked', 'thai_sauce', 'garlic_steam', 'beer_drunk', 'tempura', 'three_cup', 'sushi'];
+      endingId = allIds[Math.floor(Math.random() * allIds.length)];
+    }
+
+    const ending = getEndingById(endingId);
+    const isNew = unlockEnding(endingId);
+    const totalCoins = addCoins(this.runCoins);
+    recordRunStats({ distance: this.distance, time: this.runTime, escapes: this.escapesCount });
+    sound.playEndingSfx(endingId);
+
+    this.cb.onEnding({
+      ending,
+      isNew,
+      stats: {
+        time: Math.floor(this.runTime),
+        distance: Math.floor(this.distance),
+        dodges: this.dodges,
+        escapes: this.escapesCount,
+        coins: this.runCoins,
+        totalCoins,
+      },
+    });
+  }
+
+  triggerVictory() {
+    this.mode = 'victory';
+    this.env.setBossMood(false);
+    this.cb.onScreenFx('');
+    this.cb.onCapture(null);
+    const bonusCoins = Math.round(this.stage.boss.reward * this.coinMult);
+    this.runCoins += bonusCoins;
+    addCoins(this.runCoins);
+    markStageCleared(this.stageIdx);
+    recordRunStats({ distance: this.distance, time: this.runTime, escapes: this.escapesCount });
+    sound.playVictory();
+    this.cb.onVictory({
+      stageName: this.stage.name,
+      hasNextStage: this.stageIdx < 2,
+      stats: {
+        time: Math.floor(this.runTime),
+        distance: Math.floor(this.distance),
+        dodges: this.dodges,
+        escapes: this.escapesCount,
+        bonusCoins,
+        coins: this.runCoins,
+      },
+    });
+  }
+
+  // --- Boss ---
+  spawnBoss() {
+    const bCfg = this.stage.boss;
+    const mesh = createBossMesh(this.stageIdx);
+    mesh.position.set(0, 4.4, -7.2);
+    this.worldGroup.add(mesh);
+
+    this.boss = {
+      name: bCfg.name,
+      hp: bCfg.maxHp,
+      maxHp: bCfg.maxHp,
+      attackInterval: bCfg.attackInterval,
+      mesh,
+      phaseTime: 0,
+      hitFlash: 0,
+    };
+    this.env.setBossMood(true);
+    sound.playBossWarning();
+    this.cb.onBossWarning(bCfg.name);
+    this.shakeAmt = 0.5;
+  }
+
+  damageBoss(amount) {
+    if (!this.boss || this.mode === 'victory') return;
+    const dmg = Math.round(amount);
+    this.boss.hp = Math.max(0, this.boss.hp - dmg);
+    this.boss.hitFlash = 0.22;
+    this.shakeAmt = Math.max(this.shakeAmt, 0.22);
+    sound.playBossHit();
+    this.floatText(this.boss.mesh.position, `-${dmg} BOSS`, 'boss');
+    if (this.boss.hp <= 0) {
+      this.worldGroup.remove(this.boss.mesh);
+      this.spawnRingFX(this.boss.mesh.position, 0xffd447, 10, 0.7);
+      this.boss = null;
+      this.triggerVictory();
+    }
+  }
+
+  // --- Hazards & Collectibles ---
+  spawnHazard(forcedKind = null) {
+    const list = this.stage.hazards;
+    let kind = forcedKind || list[Math.floor(Math.random() * list.length)];
+    // Occasionally make scoop_net sweep horizontally along Z
+    if (!forcedKind && kind === 'scoop_net' && Math.random() < 0.28) {
+      kind = 'sweeping_net';
+    }
+
+    const isOncoming = kind === 'sweeping_net' || kind === 'ice_cube' || kind === 'vortex';
+    const aimPlayer = this.stealthTimer <= 0 && Math.random() < 0.58;
+    const tx = aimPlayer
+      ? THREE.MathUtils.clamp(this.pos.x + (Math.random() - 0.5) * 1.9, BOUNDS.minX + 0.6, BOUNDS.maxX - 0.6)
+      : BOUNDS.minX + 0.7 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.4);
+    const ty = aimPlayer
+      ? THREE.MathUtils.clamp(this.pos.y + (Math.random() - 0.5) * 1.5, BOUNDS.minY + 0.3, BOUNDS.maxY - 0.3)
+      : BOUNDS.minY + 0.4 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.8);
+
+    const mesh = createHazardMesh(kind);
+    const radius = mesh.userData.radius || 1.1;
+    const dangerSenseBonus = (this.upgrades.danger_sense || 0) * 0.35;
+
+    if (isOncoming) {
+      mesh.position.set(tx, ty, -36);
+      this.worldGroup.add(mesh);
+      this.hazards.push({
+        kind,
+        mesh,
+        ring: null,
+        isOncoming: true,
+        targetX: tx,
+        targetY: ty,
+        radius,
+        speed: this.stage.forwardSpeed * (kind === 'ice_cube' ? 0.92 : 1.15),
+        state: 'moving',
+        dodged: false,
+      });
+    } else {
+      const ring = createWarningRing(radius);
+      ring.position.set(tx, ty, 0);
+      this.worldGroup.add(ring);
+
+      mesh.position.set(tx, 9.5, 0);
+      this.worldGroup.add(mesh);
+      sound.playDangerPing();
+      this.env.triggerHumanAction(tx, 0, 'scoop', 1.5);
+      this.env.spawnSurfaceRipple(tx, 0, 0xffd1d6);
+
+      this.hazards.push({
+        kind,
+        mesh,
+        ring,
+        isOncoming: false,
+        targetX: tx,
+        targetY: ty,
+        radius,
+        state: 'telegraph',
+        timer: Math.max(0.65, 1.05 - this.stageIdx * 0.08) + dangerSenseBonus,
+        maxTimer: Math.max(0.65, 1.05 - this.stageIdx * 0.08) + dangerSenseBonus,
+        holdTimer: 0.36,
+        dodged: false,
+      });
+    }
+  }
+
+  destroyHazard(index, reward = false) {
+    const h = this.hazards[index];
+    if (!h) return;
+    if (h.mesh) this.worldGroup.remove(h.mesh);
+    if (h.ring) this.worldGroup.remove(h.ring);
+    if (reward) {
+      this.spawnRingFX(new THREE.Vector3(h.targetX, h.targetY, 0), 0x38e8ff, 3.0, 0.32);
+      this.gainXP(10, new THREE.Vector3(h.targetX, h.targetY, 0));
+    }
+    this.hazards.splice(index, 1);
+  }
+
+  spawnCollectible(type) {
+    const mesh = createCollectibleMesh(type);
+    const x = BOUNDS.minX + 0.6 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.2);
+    const y = BOUNDS.minY + 0.35 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.7);
+    mesh.position.set(x, y, -32);
+    this.worldGroup.add(mesh);
+    this.collectibles.push({
+      type,
+      mesh,
+      magnetized: false,
+      bobPhase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  // --- Main Loop ---
+  startLoop() {
+    this.lastFrame = performance.now();
+    const loop = (now) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrame) / 1000));
+      this.lastFrame = now;
+      this.time += dt;
+      this.update(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.rafId = requestAnimationFrame(loop);
+    };
+    this.rafId = requestAnimationFrame(loop);
+  }
+
+  update(dt) {
+    if (this.mode === 'menu') {
+      this.env.update(dt, this.time, 6.2);
+      if (this.playerMesh) {
+        this.playerMesh.position.set(
+          Math.sin(this.time * 0.9) * 0.9,
+          2.35 + Math.sin(this.time * 1.6) * 0.32,
+          0
+        );
+        this.playerMesh.rotation.y = Math.sin(this.time * 0.9) * 0.28 + Math.PI * 0.14;
+        this.playerMesh.rotation.x = Math.cos(this.time * 1.6) * 0.08;
+        animateShrimp(this.playerMesh, this.time, 1.0, 0);
+        this.shadowDisc.position.set(this.playerMesh.position.x, 0.05, this.playerMesh.position.z);
+      }
+      this.camera.position.set(Math.sin(this.time * 0.32) * 2.2, 3.35, 7.2);
+      this.camera.lookAt(0, 2.85, -3.2);
+      this.bgCaptureTimer -= dt;
+      if (this.bgCaptureTimer <= 0) {
+        this.bgCaptureTimer = 5.0 + Math.random() * 3.0;
+        this.startBackgroundCapture();
+      }
+      this.updateNpcShrimps(dt, 4.0);
+      this.updateBackgroundCaptures(dt);
+      return;
+    }
+
+    if (this.mode === 'paused' || this.mode === 'levelup' || this.mode === 'ending' || this.mode === 'victory') {
+      return;
+    }
+
+    // Active timers
+    this.skillCd = Math.max(0, this.skillCd - dt);
+    this.allyCd = Math.max(0, this.allyCd - dt);
+    this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    this.dashTimer = Math.max(0, this.dashTimer - dt);
+    this.stealthTimer = Math.max(0, this.stealthTimer - dt);
+    this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dt);
+    this.decoyCd = Math.max(0, this.decoyCd - dt);
+    this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.9);
+
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+
+    // Bubble shield regen
+    const maxShields = this.upgrades.bubble_shield || 0;
+    if (maxShields > 0 && this.shieldCharges < maxShields) {
+      this.shieldRegenTimer -= dt;
+      if (this.shieldRegenTimer <= 0) {
+        this.shieldCharges += 1;
+        this.shieldRegenTimer = 12;
+        this.rebuildShieldBubbles();
+        this.floatText(this.pos, '🫧 泡泡盾重生！', 'shield');
+      }
+    }
+
+    // Forward speed & stage clock
+    const fwdSpeed = this.stage.forwardSpeed * (this.dashTimer > 0 ? 1.55 : 1.0);
+    if (this.mode === 'playing') {
+      this.runTime += dt;
+      this.distance += fwdSpeed * dt * 0.65;
+      if (!this.boss) {
+        this.timeLeft = Math.max(0, this.timeLeft - dt);
+        if (this.timeLeft <= 0) {
+          this.spawnBoss();
+        }
+      }
+    }
+
+    this.env.update(dt, this.time, this.mode === 'captured' ? 3.0 : fwdSpeed);
+
+    // Update Capture Mode
+    if (this.mode === 'captured' && this.captureState) {
+      const cs = this.captureState;
+      const slow = cs.hoistSlowTimer > 0 ? 0.35 : 1.0;
+      if (cs.hoistSlowTimer > 0) cs.hoistSlowTimer -= dt;
+
+      cs.hoistProgress = Math.min(100, cs.hoistProgress + cs.hoistSpeed * slow * dt);
+      const decay = Math.max(2.0, 5.8 - (this.upgrades.frenzy_tail || 0) * 1.1);
+      cs.escapeProgress = Math.max(0, cs.escapeProgress - decay * dt);
+
+      // Lift shrimp visually toward surface
+      this.pos.y = THREE.MathUtils.lerp(cs.startPos.y, 5.8, cs.hoistProgress / 100);
+      this.pos.x = THREE.MathUtils.lerp(this.pos.x, cs.startPos.x, dt * 4);
+      if (cs.hazardRef && cs.hazardRef.mesh) {
+        cs.hazardRef.mesh.position.set(this.pos.x, this.pos.y + 0.1, 0);
+      }
+
+      if (this.playerMesh) {
+        this.playerMesh.position.copy(this.pos);
+        this.playerMesh.rotation.z = Math.sin(this.time * 28) * 0.35;
+        animateShrimp(this.playerMesh, this.time, 2.2, 1);
+      }
+
+      this.updateAllies(dt);
+      this.updateNpcShrimps(dt, 2.5);
+      this.updateBackgroundCaptures(dt);
+      this.updateEffects(dt);
+      this.cb.onCapture(cs);
+
+      if (cs.hoistProgress >= 100) {
+        this.triggerEnding();
+        return;
+      }
+
+      // Tension zoom camera
+      this.camera.position.set(
+        this.pos.x * 0.45 + (Math.random() - 0.5) * this.shakeAmt,
+        3.2 + (Math.random() - 0.5) * this.shakeAmt,
+        6.2
+      );
+      this.camera.lookAt(this.pos.x * 0.5, this.pos.y, 0);
+      this.pushHud();
+      return;
+    }
+
+    // --- Playing Mode Movement ---
+    let ix = 0;
+    let iy = 0;
+    if (this.isDirPressed('left')) ix -= 1;
+    if (this.isDirPressed('right')) ix += 1;
+    if (this.isDirPressed('up')) iy += 1;
+    if (this.isDirPressed('down')) iy -= 1;
+    const mag = Math.hypot(ix, iy);
+    if (mag > 0) {
+      ix /= mag;
+      iy /= mag;
+    }
+
+    const moveSpd =
+      this.speed *
+      (this.dashTimer > 0 ? 1.85 : 1.0) *
+      (this.speedBoostTimer > 0 ? 1.38 : 1.0);
+    this.vel.x = THREE.MathUtils.lerp(this.vel.x, ix * moveSpd, Math.min(1, dt * 13));
+    this.vel.y = THREE.MathUtils.lerp(this.vel.y, iy * moveSpd, Math.min(1, dt * 13));
+
+    this.pos.x = THREE.MathUtils.clamp(this.pos.x + this.vel.x * dt, BOUNDS.minX, BOUNDS.maxX);
+    this.pos.y = THREE.MathUtils.clamp(this.pos.y + this.vel.y * dt, BOUNDS.minY, BOUNDS.maxY);
+
+    // Animate player shrimp
+    if (this.playerMesh) {
+      this.playerMesh.position.copy(this.pos);
+      this.playerMesh.rotation.z = THREE.MathUtils.lerp(this.playerMesh.rotation.z, -this.vel.x * 0.055, dt * 10);
+      this.playerMesh.rotation.x = THREE.MathUtils.lerp(this.playerMesh.rotation.x, this.vel.y * 0.055, dt * 10);
+      this.playerMesh.rotation.y = THREE.MathUtils.lerp(this.playerMesh.rotation.y, -this.vel.x * 0.035, dt * 10);
+      const blink = this.invulnTimer > 0 && Math.floor(this.time * 16) % 2 === 0;
+      this.playerMesh.visible = !blink;
+      this.playerMesh.traverse((o) => {
+        if (o.material && o.material.opacity !== undefined && this.stealthTimer > 0) {
+          o.material.transparent = true;
+          o.material.opacity = 0.48;
+        } else if (o.material && o.material.opacity !== undefined && o.material.color.getHex() !== 0xffffff) {
+          o.material.opacity = 1.0;
+        }
+      });
+      animateShrimp(this.playerMesh, this.time, this.dashTimer > 0 ? 2.2 : 1.15, 0);
+    }
+
+    // Shadow disc scales subtly with height
+    this.shadowDisc.position.set(this.pos.x, 0.05, this.pos.z);
+    const shScale = Math.max(0.45, 1.15 - this.pos.y * 0.12);
+    this.shadowDisc.scale.setScalar(shScale);
+
+    // Orbiting bubble shields
+    this.shieldGroup.position.copy(this.pos);
+    this.shieldGroup.children.forEach((b, i) => {
+      const a = this.time * 3.0 + (i / Math.max(1, this.shieldGroup.children.length)) * Math.PI * 2;
+      b.position.set(Math.cos(a) * 1.15, Math.sin(a) * 0.35, Math.sin(a) * 0.9);
+    });
+
+    // Chili spray passive ring
+    if (this.upgrades.chili_spray) {
+      this.chiliTimer -= dt;
+      if (this.chiliTimer <= 0) {
+        const lv = this.upgrades.chili_spray;
+        this.chiliTimer = Math.max(2.6, 5.2 - lv * 0.55);
+        this.spawnRingFX(this.pos, 0xff4757, 4.8 + lv * 0.6, 0.45);
+        this.repelHazards(3.8 + lv * 0.65);
+        if (this.boss) this.damageBoss(55 + lv * 35);
+      }
+    }
+
+    // Spawners
+    if (!this.boss) {
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0) {
+        const progress = 1 - this.timeLeft / this.stage.duration;
+        const [startInt, endInt] = this.stage.spawnInterval;
+        this.spawnTimer = THREE.MathUtils.lerp(startInt, endInt, progress);
+        this.spawnHazard();
+        if (progress > 0.55 && Math.random() < 0.32) {
+          this.spawnHazard();
+        }
+      }
+    } else {
+      // Boss AI
+      this.boss.phaseTime += dt;
+      this.boss.mesh.position.x = Math.sin(this.boss.phaseTime * 1.15) * 3.4;
+      this.boss.mesh.position.y = 4.35 + Math.cos(this.boss.phaseTime * 2.1) * 0.45;
+      if (this.boss.hitFlash > 0) {
+        this.boss.hitFlash -= dt;
+        this.boss.mesh.scale.setScalar(1.0 + this.boss.hitFlash * 0.35);
+      } else {
+        this.boss.mesh.scale.setScalar(1.0);
+      }
+
+      this.bossAttackTimer -= dt;
+      if (this.bossAttackTimer <= 0) {
+        this.bossAttackTimer = this.boss.attackInterval;
+        const picks = this.stage.hazards;
+        this.spawnHazard(picks[Math.floor(Math.random() * picks.length)]);
+        if (this.boss.hp < this.boss.maxHp * 0.55) {
+          this.spawnHazard(picks[Math.floor(Math.random() * picks.length)]);
+        }
+      }
+
+      this.counterOrbTimer -= dt;
+      if (this.counterOrbTimer <= 0) {
+        this.counterOrbTimer = 3.4;
+        this.spawnCollectible('counter');
+      }
+    }
+
+    this.collectibleTimer -= dt;
+    if (this.collectibleTimer <= 0) {
+      this.collectibleTimer = 0.72 + Math.random() * 0.45;
+      this.spawnCollectible(Math.random() < 0.68 ? 'xp' : 'coin');
+    }
+
+    this.healTimer -= dt;
+    if (this.healTimer <= 0) {
+      this.healTimer = 18 + Math.random() * 8;
+      this.spawnCollectible('heal');
+    }
+
+    this.bgCaptureTimer -= dt;
+    if (this.bgCaptureTimer <= 0) {
+      this.bgCaptureTimer = 4.5 + Math.random() * 3.0;
+      this.startBackgroundCapture();
+    }
+
+    this.updateHazards(dt);
+    this.updateCollectibles(dt, fwdSpeed);
+    this.updateAllies(dt);
+    this.updateNpcShrimps(dt, fwdSpeed);
+    this.updateBackgroundCaptures(dt);
+    this.updateEffects(dt);
+
+    // Camera follows subtly (elevated lookAt so humans above the water surface stay in view)
+    this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, this.pos.x * 0.35, dt * 4) + (Math.random() - 0.5) * this.shakeAmt;
+    this.camera.position.y = THREE.MathUtils.lerp(this.camera.position.y, 2.75 + this.pos.y * 0.25, dt * 4) + (Math.random() - 0.5) * this.shakeAmt;
+    this.camera.position.z = 8.4;
+    this.camera.lookAt(this.pos.x * 0.2, 2.55 + this.pos.y * 0.16, -5.2);
+
+    this.pushHud();
+  }
+
+  updateHazards(dt) {
+    const playerR = 0.52 * this.hitboxScale;
+
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      if (h.state === 'captured_tool') continue;
+
+      if (h.isOncoming) {
+        h.mesh.position.z += h.speed * dt;
+        if (h.kind === 'ice_cube') {
+          h.mesh.rotation.x += dt * 1.4;
+          h.mesh.rotation.y += dt * 1.1;
+        } else if (h.kind === 'vortex') {
+          h.mesh.rotation.z += dt * 5.2;
+          const dxy = Math.hypot(h.mesh.position.x - this.pos.x, h.mesh.position.y - this.pos.y);
+          if (Math.abs(h.mesh.position.z) < 4.0 && dxy < 3.8) {
+            this.pos.x += (h.mesh.position.x - this.pos.x) * dt * 1.65;
+            this.pos.y += (h.mesh.position.y - this.pos.y) * dt * 1.65;
+          }
+        }
+
+        if (Math.abs(h.mesh.position.z) < 1.05) {
+          const dist = Math.hypot(h.mesh.position.x - this.pos.x, h.mesh.position.y - this.pos.y);
+          if (dist < h.radius * 0.72 + playerR) {
+            this.triggerCapture(i);
+            return;
+          } else if (!h.dodged && dist < h.radius + 1.35) {
+            h.dodged = true;
+            this.rewardDodge(true, h.mesh.position);
+          }
+        }
+
+        // Check if oncoming net/tongs accidentally scoop an NPC shrimp
+        if (!h.caughtNpc && (h.kind === 'sweeping_net' || h.kind === 'tongs')) {
+          for (const npc of this.npcShrimps) {
+            if (npc.state === 'caught') continue;
+            const dxy = Math.hypot(npc.mesh.position.x - h.mesh.position.x, npc.mesh.position.y - h.mesh.position.y);
+            const dz = Math.abs(npc.mesh.position.z - h.mesh.position.z);
+            if (dxy < h.radius * 1.15 && dz < 2.2) {
+              this.catchNpcWithHazard(npc, h);
+              break;
+            }
+          }
+        }
+
+        if (h.mesh.position.z > 8.5) {
+          if (!h.dodged) this.rewardDodge(false, this.pos);
+          if (h.caughtNpc) this.releaseCaughtNpc(h.caughtNpc, h.mesh.position.x, h.mesh.position.z);
+          this.destroyHazard(i, false);
+        }
+      } else if (h.state === 'telegraph') {
+        h.timer -= dt;
+        const pct = Math.max(0, 1 - h.timer / h.maxTimer);
+        if (h.ring) {
+          const pulse = 1 + Math.sin(this.time * 22) * 0.08;
+          h.ring.scale.setScalar(pulse * (1.25 - pct * 0.25));
+          h.ring.userData.inner.material.opacity = 0.16 + pct * 0.42;
+        }
+        if (h.timer <= 0) {
+          h.state = 'plunge';
+        }
+      } else if (h.state === 'plunge') {
+        h.mesh.position.y = Math.max(h.targetY, h.mesh.position.y - 36 * dt);
+        if (h.mesh.position.y <= h.targetY + 0.08) {
+          h.state = 'strike';
+          if (h.kind === 'tongs' && h.mesh.userData.leftArm) {
+            h.mesh.userData.leftArm.rotation.z = -0.05;
+            h.mesh.userData.rightArm.rotation.z = 0.05;
+          } else if (h.kind === 'chopsticks' && h.mesh.userData.leftStick) {
+            h.mesh.userData.leftStick.rotation.z = -0.04;
+            h.mesh.userData.rightStick.rotation.z = 0.04;
+          }
+          const dist = Math.hypot(h.targetX - this.pos.x, h.targetY - this.pos.y);
+          if (dist < h.radius * 0.78 + playerR) {
+            this.triggerCapture(i);
+            return;
+          } else if (dist < h.radius + 1.45) {
+            this.rewardDodge(true, new THREE.Vector3(h.targetX, h.targetY, 0));
+          } else {
+            this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
+          }
+
+          // Did the plunging hazard catch another shrimp instead of the player?
+          if (!h.caughtNpc) {
+            for (const npc of this.npcShrimps) {
+              if (npc.state === 'caught') continue;
+              const ndxy = Math.hypot(npc.mesh.position.x - h.targetX, npc.mesh.position.y - h.targetY);
+              const ndz = Math.abs(npc.mesh.position.z - h.mesh.position.z);
+              if (ndxy < h.radius * 1.15 && ndz < 2.2) {
+                this.catchNpcWithHazard(npc, h);
+                break;
+              }
+            }
+          }
+        }
+      } else if (h.state === 'strike') {
+        h.holdTimer -= dt;
+        if (h.holdTimer <= 0) {
+          h.state = 'retract';
+          if (h.ring) {
+            this.worldGroup.remove(h.ring);
+            h.ring = null;
+          }
+        }
+      } else if (h.state === 'retract') {
+        h.mesh.position.y += 18 * dt;
+        if (h.mesh.position.y > 10.5) {
+          if (h.caughtNpc) {
+            this.releaseCaughtNpc(h.caughtNpc, h.mesh.position.x, h.mesh.position.z);
+            h.caughtNpc = null;
+          }
+          this.destroyHazard(i, false);
+        }
+      }
+    }
+  }
+
+  catchNpcWithHazard(npc, hazard) {
+    npc.state = 'caught';
+    npc.caughtBy = hazard.mesh;
+    npc.screamDone = false;
+    hazard.caughtNpc = npc;
+    if (!hazard.isOncoming) {
+      hazard.state = 'retract';
+      hazard.holdTimer = 0;
+      if (hazard.ring) {
+        this.worldGroup.remove(hazard.ring);
+        hazard.ring = null;
+      }
+    }
+    this.env.spawnSurfaceRipple(hazard.mesh.position.x, hazard.mesh.position.z, 0xffe4b8);
+    this.env.triggerHumanAction(hazard.mesh.position.x, hazard.mesh.position.z, 'cheer', 1.8);
+
+    // 45% chance a panicked shrimp drops a coin or XP orb!
+    if (this.mode === 'playing' && Math.random() < 0.45) {
+      const dropType = Math.random() < 0.55 ? 'coin' : 'xp';
+      const dropMesh = createCollectibleMesh(dropType);
+      dropMesh.position.set(npc.mesh.position.x, npc.mesh.position.y, npc.mesh.position.z);
+      this.worldGroup.add(dropMesh);
+      this.collectibles.push({
+        type: dropType,
+        mesh: dropMesh,
+        magnetized: false,
+        bobPhase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  releaseCaughtNpc(npc, x, z) {
+    this.env.spawnSurfaceRipple(x, z, 0xe8fbff);
+    this.worldGroup.remove(npc.mesh);
+    const idx = this.npcShrimps.indexOf(npc);
+    if (idx >= 0) this.npcShrimps.splice(idx, 1);
+    this.spawnNpcShrimp(-26 - Math.random() * 6);
+  }
+
+  updateNpcShrimps(dt, fwdSpeed) {
+    const screams = ['救命啊!!', '不要烤我!!', '抓旁邊那隻啦!!', '老闆我不新鮮!!', '啊～升天啦!!', '我還沒吃飽!!'];
+
+    for (let i = this.npcShrimps.length - 1; i >= 0; i--) {
+      const npc = this.npcShrimps[i];
+      if (npc.state === 'caught') {
+        if (npc.caughtBy) {
+          npc.mesh.position.set(
+            npc.caughtBy.position.x + Math.sin(this.time * 24 + i) * 0.14,
+            npc.caughtBy.position.y + 0.08,
+            npc.caughtBy.position.z
+          );
+          npc.mesh.rotation.z = Math.sin(this.time * 26 + i) * 0.6;
+          npc.mesh.rotation.y += dt * 7.5;
+        }
+        animateShrimp(npc.mesh, this.time + i, 2.4, 1);
+
+        if (!npc.screamDone) {
+          npc.screamDone = true;
+          const line = screams[Math.floor(Math.random() * screams.length)];
+          this.floatText(npc.mesh.position, line, 'npc');
+        }
+
+        if (npc.mesh.position.y > 8.6 || !npc.caughtBy) {
+          const rx = npc.mesh.position.x;
+          const rz = npc.mesh.position.z;
+          this.env.triggerHumanAction(rx, rz, 'cheer', 1.6);
+          this.releaseCaughtNpc(npc, rx, rz);
+        }
+        continue;
+      }
+
+      // Swimming / panicking AI
+      npc.wanderTimer -= dt;
+      let scared = false;
+      for (const h of this.hazards) {
+        if (h.state === 'telegraph' || h.state === 'plunge') {
+          const dx = npc.mesh.position.x - h.targetX;
+          const dy = npc.mesh.position.y - h.targetY;
+          const dz = npc.mesh.position.z;
+          if (Math.hypot(dx, dy) < h.radius + 2.5 && Math.abs(dz) < 3.5) {
+            scared = true;
+            npc.targetX = THREE.MathUtils.clamp(npc.mesh.position.x + Math.sign(dx || 1) * 3.0, BOUNDS.minX, BOUNDS.maxX);
+            npc.targetY = THREE.MathUtils.clamp(npc.mesh.position.y + Math.sign(dy || 1) * 1.5, BOUNDS.minY, BOUNDS.maxY);
+            break;
+          }
+        }
+      }
+      npc.state = scared ? 'panic' : 'swimming';
+
+      if (!scared && npc.wanderTimer <= 0) {
+        npc.wanderTimer = 1.6 + Math.random() * 2.4;
+        npc.targetX = BOUNDS.minX + 0.5 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.0);
+        npc.targetY = BOUNDS.minY + 0.35 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.7);
+      }
+
+      const steerSpd = scared ? 5.6 : 2.1;
+      npc.vx = THREE.MathUtils.lerp(npc.vx, THREE.MathUtils.clamp((npc.targetX - npc.mesh.position.x) * 1.6, -steerSpd, steerSpd), dt * 4.5);
+      npc.vy = THREE.MathUtils.lerp(npc.vy, THREE.MathUtils.clamp((npc.targetY - npc.mesh.position.y) * 1.6, -steerSpd, steerSpd), dt * 4.5);
+
+      npc.mesh.position.x = THREE.MathUtils.clamp(npc.mesh.position.x + npc.vx * dt, BOUNDS.minX, BOUNDS.maxX);
+      npc.mesh.position.y = THREE.MathUtils.clamp(npc.mesh.position.y + npc.vy * dt + Math.sin(this.time * 2.4 + npc.swimPhase) * 0.2 * dt, BOUNDS.minY, BOUNDS.maxY);
+      npc.mesh.position.z += fwdSpeed * 0.22 * dt;
+
+      npc.mesh.rotation.z = THREE.MathUtils.lerp(npc.mesh.rotation.z, -npc.vx * 0.08, dt * 8);
+      npc.mesh.rotation.y = THREE.MathUtils.lerp(npc.mesh.rotation.y, -npc.vx * 0.07, dt * 8);
+      animateShrimp(npc.mesh, this.time + npc.swimPhase, scared ? 2.1 : 1.0, 0);
+
+      if (npc.mesh.position.z > 6.5) {
+        npc.mesh.position.z = -28 - Math.random() * 5;
+        npc.mesh.position.x = BOUNDS.minX + 0.6 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.2);
+      }
+    }
+  }
+
+  updateBackgroundCaptures(dt) {
+    for (let i = this.bgCaptures.length - 1; i >= 0; i--) {
+      const bc = this.bgCaptures[i];
+      if (!bc.targetNpc || (bc.state === 'plunge' && bc.targetNpc.state === 'caught')) {
+        this.worldGroup.remove(bc.mesh);
+        this.bgCaptures.splice(i, 1);
+        continue;
+      }
+
+      if (bc.state === 'plunge') {
+        bc.tx = bc.targetNpc.mesh.position.x;
+        bc.ty = bc.targetNpc.mesh.position.y;
+        bc.tz = bc.targetNpc.mesh.position.z;
+        bc.mesh.position.x = THREE.MathUtils.lerp(bc.mesh.position.x, bc.tx, Math.min(1, dt * 8));
+        bc.mesh.position.z = bc.tz;
+        bc.mesh.position.y = Math.max(bc.ty, bc.mesh.position.y - 16 * dt);
+        if (bc.mesh.position.y <= bc.ty + 0.12) {
+          bc.state = 'grab';
+          bc.holdTimer = 0.2;
+          bc.targetNpc.state = 'caught';
+          bc.targetNpc.caughtBy = bc.mesh;
+          bc.targetNpc.screamDone = false;
+          this.env.spawnSurfaceRipple(bc.tx, bc.tz, 0xe0f8ff);
+        }
+      } else if (bc.state === 'grab') {
+        bc.holdTimer -= dt;
+        if (bc.holdTimer <= 0) {
+          bc.state = 'hoist';
+          this.env.triggerHumanAction(bc.tx, bc.tz, 'cheer', 1.8);
+        }
+      } else if (bc.state === 'hoist') {
+        bc.mesh.position.y += 8.5 * dt;
+        if (bc.mesh.position.y > 9.5) {
+          if (bc.targetNpc && this.npcShrimps.includes(bc.targetNpc)) {
+            this.releaseCaughtNpc(bc.targetNpc, bc.mesh.position.x, bc.mesh.position.z);
+          }
+          this.worldGroup.remove(bc.mesh);
+          this.bgCaptures.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  rewardDodge(isNearMiss, pos) {
+    this.dodges += 1;
+    this.combo += 1;
+    this.comboTimer = 4.2;
+
+    if (isNearMiss) {
+      this.nearMisses += 1;
+      const bonus = this.shrimp.nearMissBonus * (1 + (this.upgrades.danger_sense || 0) * 0.6);
+      const xpGain = Math.round(18 * bonus);
+      this.gainXP(xpGain, pos);
+      this.gainCoins(Math.round(3 * bonus), pos);
+      sound.playNearMiss();
+      this.floatText(this.pos, `極限閃避! +${xpGain}XP`, 'dodge');
+      this.cb.onScreenFx('fx-dodge');
+      setTimeout(() => {
+        if (this.mode === 'playing') this.cb.onScreenFx('');
+      }, 220);
+      if (this.boss) this.damageBoss(18);
+    } else {
+      this.gainXP(7, pos);
+    }
+  }
+
+  updateCollectibles(dt, fwdSpeed) {
+    const magnetR = 2.6 * (1 + (this.upgrades.magnet || 0) * 0.45);
+    for (let i = this.collectibles.length - 1; i >= 0; i--) {
+      const c = this.collectibles[i];
+      c.mesh.rotation.y += dt * 3.0;
+      if (c.magnetized) {
+        c.mesh.position.lerp(this.pos, Math.min(1, dt * 11));
+      } else {
+        c.mesh.position.z += fwdSpeed * dt;
+        c.mesh.position.y += Math.sin(this.time * 3.5 + c.bobPhase) * 0.35 * dt;
+        if (c.mesh.position.distanceTo(this.pos) < magnetR) {
+          c.magnetized = true;
+        }
+      }
+
+      if (c.mesh.position.distanceTo(this.pos) < 1.05) {
+        if (c.type === 'xp') {
+          const g = this.gainXP(12, c.mesh.position);
+          this.floatText(c.mesh.position, `+${g} XP`, 'xp');
+          sound.playXP();
+        } else if (c.type === 'coin') {
+          this.gainCoins(5, c.mesh.position);
+        } else if (c.type === 'heal') {
+          const heal = Math.round(this.maxHp * 0.24);
+          this.hp = Math.min(this.maxHp, this.hp + heal);
+          this.floatText(c.mesh.position, `+${heal} HP`, 'heal');
+          sound.playHeal();
+        } else if (c.type === 'counter' && this.boss) {
+          this.spawnBeamFX(this.pos, this.boss.mesh.position, 0xffea55);
+          this.damageBoss(115);
+        }
+        this.worldGroup.remove(c.mesh);
+        this.collectibles.splice(i, 1);
+        continue;
+      }
+
+      if (c.mesh.position.z > 8.5) {
+        this.worldGroup.remove(c.mesh);
+        this.collectibles.splice(i, 1);
+      }
+    }
+  }
+
+  updateAllies(dt) {
+    for (let i = this.allies.length - 1; i >= 0; i--) {
+      const a = this.allies[i];
+      a.life -= dt;
+      animateShrimp(a.mesh, this.time + i, 2.0, 0);
+
+      let target = null;
+      if (this.mode === 'captured') {
+        target = this.pos.clone();
+      } else if (this.boss) {
+        target = this.boss.mesh.position.clone();
+      } else if (this.hazards.length > 0) {
+        target = new THREE.Vector3(this.hazards[0].targetX, this.hazards[0].targetY, 0);
+      } else {
+        target = new THREE.Vector3(this.pos.x + a.offsetX, this.pos.y + a.offsetY, -12);
+      }
+
+      const dir = target.clone().sub(a.mesh.position);
+      const dist = dir.length();
+      if (dist > 0.35) {
+        dir.normalize();
+        a.mesh.position.addScaledVector(dir, a.speed * dt);
+        a.mesh.lookAt(target);
+        a.mesh.rotateY(Math.PI);
+      }
+
+      if (!a.shouted && dist < 4.5) {
+        a.shouted = true;
+        this.floatText(a.mesh.position, a.shoutText, 'ally');
+      }
+
+      if (this.boss && !a.hitBossDone && dist < 2.2) {
+        a.hitBossDone = true;
+        this.damageBoss(38 * this.allyPower);
+        a.life = Math.min(a.life, 0.25);
+      }
+
+      // Allies break nearby threats
+      for (let hi = this.hazards.length - 1; hi >= 0; hi--) {
+        const h = this.hazards[hi];
+        if (h.state === 'captured_tool') continue;
+        const hd = Math.hypot(h.targetX - a.mesh.position.x, h.targetY - a.mesh.position.y);
+        if (hd < 1.25 && Math.abs((h.mesh ? h.mesh.position.z : 0) - a.mesh.position.z) < 2.2) {
+          this.destroyHazard(hi, true);
+          break;
+        }
+      }
+
+      if (a.life <= 0) {
+        this.worldGroup.remove(a.mesh);
+        this.allies.splice(i, 1);
+      }
+    }
+  }
+
+  updateEffects(dt) {
+    for (let i = this.fxRings.length - 1; i >= 0; i--) {
+      const r = this.fxRings[i];
+      r.age += dt;
+      const pct = r.age / r.dur;
+      r.mesh.scale.setScalar(0.5 + pct * r.maxScale);
+      r.mesh.material.opacity = Math.max(0, 1 - pct);
+      if (pct >= 1) {
+        this.worldGroup.remove(r.mesh);
+        this.fxRings.splice(i, 1);
+      }
+    }
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.age += dt;
+      b.mesh.material.opacity = Math.max(0, 1 - b.age / b.dur);
+      if (b.age >= b.dur) {
+        this.worldGroup.remove(b.mesh);
+        this.beams.splice(i, 1);
+      }
+    }
+    for (let i = this.decoys.length - 1; i >= 0; i--) {
+      const d = this.decoys[i];
+      d.age += dt;
+      d.mesh.position.y += dt * 1.4;
+      d.mesh.rotation.y += dt * 5;
+      if (d.age >= d.dur) {
+        this.worldGroup.remove(d.mesh);
+        this.decoys.splice(i, 1);
+      }
+    }
+  }
+
+  pushHud() {
+    this.cb.onHud({
+      shrimp: this.shrimp,
+      stageName: this.stage.name,
+      hp: Math.ceil(this.hp),
+      maxHp: this.maxHp,
+      level: this.level,
+      xp: Math.floor(this.xp),
+      xpNeed: this.xpNeed,
+      timeLeft: this.timeLeft,
+      distance: Math.floor(this.distance),
+      combo: this.combo,
+      coins: this.runCoins,
+      skillCd: this.skillCd,
+      skillCdMax: this.skillCdMax,
+      allyCd: this.allyCd,
+      allyCdMax: this.allyCdMax,
+      upgrades: this.upgrades,
+      boss: this.boss ? { name: this.boss.name, hp: this.boss.hp, maxHp: this.boss.maxHp } : null,
+      isCaptured: this.mode === 'captured',
+    });
+  }
+}

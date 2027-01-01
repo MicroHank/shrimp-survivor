@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>我是一隻倖存蝦 | 3D 活蝦倖存者</title>
+  <meta name="description" content="模擬現撈活蝦逃生的立體 3D Roguelike 倖存者遊戲！選擇不同蝦種、閃避捕撈、掙脫大網、呼叫同伴、擊敗主廚 Boss，解鎖爆笑料理結局！" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- Single Shared 3D Canvas -->
+    <canvas id="game-canvas" aria-label="我是一隻倖存蝦 3D 遊戲畫面"></canvas>
+
+    <!-- Underwater Vignette & Danger Flash Overlay -->
+    <div id="screen-fx"></div>
+
+    <!-- Projected Floating Combat Texts -->
+    <div id="floating-texts" aria-hidden="true"></div>
+
+    <!-- Main Menu Overlay -->
+    <section id="menu-overlay" class="overlay active">
+      <header class="menu-topbar">
+        <div class="brand-mini">🦐 LIVE SHRIMP SURVIVOR</div>
+        <div class="topbar-right">
+          <div class="coin-pill" title="累積金幣">
+            <span class="coin-icon">🪙</span>
+            <span id="menu-coins">0</span>
+          </div>
+          <button id="menu-sound-btn" class="icon-btn" title="音效開關">🔊</button>
+          <button id="menu-settings-btn" class="icon-btn" title="按鍵與設定">⚙️</button>
+        </div>
+      </header>
+
+      <div class="menu-center-hero">
+        <h1 class="game-title">
+          <span class="title-sub">3D 現撈逃生 Roguelike</span>
+          <span class="title-main">我是一隻倖存蝦</span>
+        </h1>
+        <p class="hero-tagline">別把我丟進烤網！在人類的撈網、釣鉤與鐵板夾之間拚命活下去！</p>
+
+        <div class="selected-banner">
+          <div class="selected-shrimp-pill" id="selected-shrimp-pill">
+            <span id="hero-shrimp-icon">🦐</span>
+            <div class="pill-info">
+              <strong id="hero-shrimp-name">白蝦阿明</strong>
+              <span id="hero-shrimp-skill">技能：尾扇噴射</span>
+            </div>
+          </div>
+          <div class="stage-picker" id="stage-picker"></div>
+        </div>
+
+        <div class="menu-cta-row">
+          <button id="start-game-btn" class="btn btn-primary btn-xl">
+            <span>🚀 開始逃生</span>
+          </button>
+        </div>
+      </div>
+
+      <nav class="menu-bottom-nav">
+        <button class="nav-card-btn" data-open-modal="shrimp-modal">
+          <span class="nav-icon">🦐</span>
+          <span class="nav-label">選擇蝦種</span>
+          <span class="nav-badge" id="shrimp-count-badge">2/5</span>
+        </button>
+        <button class="nav-card-btn" data-open-modal="meta-modal">
+          <span class="nav-icon">💪</span>
+          <span class="nav-label">局外訓練營</span>
+          <span class="nav-badge" id="meta-level-badge">Lv.0</span>
+        </button>
+        <button class="nav-card-btn" data-open-modal="gallery-modal">
+          <span class="nav-icon">🍽️</span>
+          <span class="nav-label">料理圖鑑</span>
+          <span class="nav-badge" id="ending-count-badge">0/8</span>
+        </button>
+        <button class="nav-card-btn" data-open-modal="settings-modal">
+          <span class="nav-icon">⌨️</span>
+          <span class="nav-label">按鍵設定</span>
+          <span class="nav-badge">自訂</span>
+        </button>
+      </nav>
+    </section>
+
+    <!-- In-Game HUD -->
+    <section id="hud-overlay" class="hud hidden">
+      <!-- Top Left: Shrimp Stats -->
+      <div class="hud-top-left glass-panel">
+        <div class="hud-shrimp-row">
+          <span id="hud-shrimp-icon" class="hud-icon">🦐</span>
+          <div class="hud-bars">
+            <div class="hud-name-line">
+              <strong id="hud-shrimp-name">白蝦阿明</strong>
+              <span class="lvl-badge">Lv.<span id="hud-level">1</span></span>
+            </div>
+            <div class="bar-track hp-track">
+              <div id="hud-hp-fill" class="bar-fill hp-fill"></div>
+              <span class="bar-text"><span id="hud-hp-text">100/100</span></span>
+            </div>
+            <div class="bar-track xp-track">
+              <div id="hud-xp-fill" class="bar-fill xp-fill"></div>
+              <span class="bar-text">XP <span id="hud-xp-text">0/40</span></span>
+            </div>
+          </div>
+        </div>
+        <div id="hud-buffs" class="hud-buffs"></div>
+      </div>
+
+      <!-- Top Center: Stage Timer / Boss Bar -->
+      <div class="hud-top-center">
+        <div id="stage-timer-box" class="glass-panel timer-box">
+          <div class="stage-name-mini" id="hud-stage-name">夜市活蝦水族箱</div>
+          <div class="timer-row">
+            <span class="timer-main" id="hud-timer">02:30</span>
+            <span class="dist-chip"><span id="hud-distance">0</span>m</span>
+            <span class="combo-chip hidden" id="hud-combo">閃避 x0</span>
+          </div>
+        </div>
+
+        <div id="boss-bar-box" class="glass-panel boss-box hidden">
+          <div class="boss-title-row">
+            <span class="boss-tag">BOSS</span>
+            <strong id="hud-boss-name">阿豪師傅的黃金大抄網</strong>
+          </div>
+          <div class="bar-track boss-track">
+            <div id="hud-boss-hp-fill" class="bar-fill boss-fill"></div>
+            <span class="bar-text" id="hud-boss-hp-text">1000/1000</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top Right: Coins & Controls -->
+      <div class="hud-top-right">
+        <div class="coin-pill hud-coin-pill">
+          <span class="coin-icon">🪙</span>
+          <span id="hud-coins">0</span>
+        </div>
+        <button id="hud-sound-btn" class="icon-btn" title="音效開關">🔊</button>
+        <button id="hud-pause-btn" class="icon-btn" title="暫停">⏸️</button>
+      </div>
+
+      <!-- Boss Warning Banner -->
+      <div id="boss-warning-banner" class="boss-warning hidden">
+        <div class="warn-title">⚠️ BOSS 來襲！</div>
+        <div class="warn-sub" id="boss-warning-name">阿豪師傅的黃金大抄網</div>
+      </div>
+
+      <!-- Bottom Left: Optional Virtual D-Pad -->
+      <div id="virtual-dpad" class="virtual-dpad hidden" aria-label="方向控制盤">
+        <button class="dpad-btn dpad-up" data-dir="up" aria-label="向上">▲</button>
+        <button class="dpad-btn dpad-left" data-dir="left" aria-label="向左">◀</button>
+        <button class="dpad-btn dpad-right" data-dir="right" aria-label="向右">▶</button>
+        <button class="dpad-btn dpad-down" data-dir="down" aria-label="向下">▼</button>
+      </div>
+
+      <!-- Bottom Right: Special Skill & Call Allies Buttons (Required) -->
+      <div class="hud-bottom-right" id="action-buttons">
+        <button id="ally-btn" class="action-orb ally-orb" type="button">
+          <div class="orb-cd-mask" id="ally-cd-mask"></div>
+          <span class="orb-icon">🦐</span>
+          <span class="orb-name">呼叫同伴</span>
+          <span class="orb-cd-text" id="ally-cd-text"></span>
+          <span class="orb-key-badge" id="ally-key-badge">E</span>
+        </button>
+
+        <button id="skill-btn" class="action-orb skill-orb" type="button">
+          <div class="orb-cd-mask" id="skill-cd-mask"></div>
+          <span class="orb-icon" id="skill-orb-icon">💨</span>
+          <span class="orb-name" id="skill-orb-name">尾扇噴射</span>
+          <span class="orb-cd-text" id="skill-cd-text"></span>
+          <span class="orb-key-badge" id="skill-key-badge">Space</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Capture & Struggle Overlay -->
+    <section id="capture-overlay" class="capture-overlay hidden">
+      <div class="capture-card">
+        <div class="capture-alert">⚠️ 被抓住了！快掙脫！</div>
+        <div class="capture-sub" id="capture-tool-label">被夜市撈網夾住啦！</div>
+
+        <div class="struggle-meters">
+          <div class="meter-row">
+            <span class="meter-label">💪 掙脫進度</span>
+            <div class="bar-track escape-track">
+              <div id="escape-fill" class="bar-fill escape-fill"></div>
+              <span class="bar-text" id="escape-text">0%</span>
+            </div>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">🔥 離鍋危險度</span>
+            <div class="bar-track hoist-track">
+              <div id="hoist-fill" class="bar-fill hoist-fill"></div>
+              <span class="bar-text" id="hoist-text">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="wiggle-controls">
+          <button id="wiggle-left-btn" class="wiggle-btn" type="button">
+            <span>⬅️ 左搖</span>
+            <kbd id="wiggle-left-key">←</kbd>
+          </button>
+          <div class="wiggle-hint">連按左右交替搖動！</div>
+          <button id="wiggle-right-btn" class="wiggle-btn" type="button">
+            <span>右搖 ➡️</span>
+            <kbd id="wiggle-right-key">→</kbd>
+          </button>
+        </div>
+
+        <div class="capture-tip">
+          也可點擊右下角 <strong>特殊技能</strong> 或 <strong>呼叫同伴</strong> 火速脫身！
+        </div>
+      </div>
+    </section>
+
+    <!-- Shrimp Selection Modal -->
+    <div id="shrimp-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-xl">
+        <div class="modal-header">
+          <h2>🦐 選擇你的倖存蝦種</h2>
+          <div class="modal-header-right">
+            <span class="coin-pill mini"><span>🪙</span><span id="shrimp-modal-coins">0</span></span>
+            <button class="close-btn" data-close-modal="shrimp-modal">✕</button>
+          </div>
+        </div>
+        <div id="shrimp-grid" class="shrimp-grid"></div>
+      </div>
+    </div>
+
+    <!-- Meta Upgrades Modal -->
+    <div id="meta-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h2>💪 局外訓練營（永久強化）</h2>
+          <div class="modal-header-right">
+            <span class="coin-pill mini"><span>🪙</span><span id="meta-modal-coins">0</span></span>
+            <button class="close-btn" data-close-modal="meta-modal">✕</button>
+          </div>
+        </div>
+        <p class="modal-desc">花費逃生獲得的金幣永久強化所有蝦子的被動能力！</p>
+        <div id="meta-grid" class="meta-grid"></div>
+      </div>
+    </div>
+
+    <!-- Endings Gallery Modal -->
+    <div id="gallery-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-xl">
+        <div class="modal-header">
+          <h2>🍽️ 爆笑料理圖鑑</h2>
+          <div class="modal-header-right">
+            <span class="gallery-progress" id="gallery-progress-text">已解鎖 0 / 8 道</span>
+            <button class="close-btn" data-close-modal="gallery-modal">✕</button>
+          </div>
+        </div>
+        <div id="gallery-grid" class="gallery-grid"></div>
+      </div>
+    </div>
+
+    <!-- Keybind & Settings Modal -->
+    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-md">
+        <div class="modal-header">
+          <h2>⚙️ 按鍵與遊戲設定</h2>
+          <button class="close-btn" data-close-modal="settings-modal">✕</button>
+        </div>
+
+        <div class="settings-section">
+          <h3>🎮 操控按鍵（點擊欄位後按下新按鍵）</h3>
+          <div class="preset-row">
+            <button id="preset-arrows-btn" class="btn btn-chip">套用方向鍵</button>
+            <button id="preset-wasd-btn" class="btn btn-chip">套用 WASD</button>
+            <button id="reset-keys-btn" class="btn btn-chip">恢復預設</button>
+          </div>
+          <div id="keybind-list" class="keybind-list"></div>
+          <div id="keybind-capture-hint" class="keybind-hint hidden">請按下要綁定的新按鍵（Esc 取消）...</div>
+        </div>
+
+        <div class="settings-section">
+          <h3>🔊 音效與操作輔助</h3>
+          <label class="setting-row">
+            <span>音效開關</span>
+            <input type="checkbox" id="setting-sound-toggle" checked />
+          </label>
+          <label class="setting-row">
+            <span>音量大小</span>
+            <input type="range" id="setting-volume" min="0" max="100" value="75" />
+          </label>
+          <label class="setting-row">
+            <span>顯示虛擬方向盤（左下角）</span>
+            <input type="checkbox" id="setting-dpad-toggle" />
+          </label>
+        </div>
+
+        <div class="settings-section danger-zone">
+          <button id="reset-save-btn" class="btn btn-danger-outline btn-sm">🗑️ 重置所有存檔</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Level Up Modal -->
+    <div id="levelup-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-lg levelup-card">
+        <div class="levelup-header">
+          <span class="sparkle">✨</span>
+          <h2>升級啦！選擇一項生存強化</h2>
+          <span class="sparkle">✨</span>
+        </div>
+        <div id="levelup-choices" class="levelup-choices"></div>
+      </div>
+    </div>
+
+    <!-- Pause Modal -->
+    <div id="pause-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-sm pause-card">
+        <h2>⏸️ 暫停逃生</h2>
+        <p class="pause-sub">喘口氣，整理一下蝦鬚再繼續游！</p>
+        <div class="pause-actions">
+          <button id="resume-btn" class="btn btn-primary btn-block">▶️ 繼續遊戲</button>
+          <button id="pause-settings-btn" class="btn btn-secondary btn-block">⌨️ 按鍵設定</button>
+          <button id="pause-restart-btn" class="btn btn-secondary btn-block">🔄 重新挑戰本關</button>
+          <button id="pause-menu-btn" class="btn btn-ghost btn-block">🏠 返回主選單</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Funny Ending Modal -->
+    <div id="ending-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-lg ending-card">
+        <div class="ending-header">
+          <span id="ending-new-badge" class="new-badge hidden">NEW 結局解鎖！</span>
+          <h2 id="ending-title">🔥 炭火胡椒烤蝦</h2>
+          <p id="ending-subtitle" class="ending-subtitle">夜市燒烤攤今日限量招牌</p>
+        </div>
+
+        <div class="ending-stage">
+          <canvas id="ending-canvas" width="640" height="340"></canvas>
+        </div>
+
+        <div class="ending-quote-box">
+          <div class="quote-line">💬 蝦仔遺言：<span id="ending-quote">「老闆…翻個面行不行？這面快焦了…」</span></div>
+          <div class="review-line">⭐ 饕客短評：<span id="ending-review">外酥內嫩、胡椒香氣爆表！ ★★★★★</span></div>
+        </div>
+
+        <div id="ending-stats" class="run-stats-row"></div>
+
+        <div class="ending-actions" id="ending-run-actions">
+          <button id="ending-retry-btn" class="btn btn-primary">🔄 再逃一次</button>
+          <button id="ending-meta-btn" class="btn btn-accent">💪 回大廳強化</button>
+          <button id="ending-menu-btn" class="btn btn-secondary">🏠 返回大廳</button>
+        </div>
+        <div class="ending-actions hidden" id="ending-gallery-actions">
+          <button id="ending-close-gallery-btn" class="btn btn-primary">關閉預覽</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stage Victory Modal -->
+    <div id="victory-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-md victory-card">
+        <div class="victory-trophy">🏆</div>
+        <h2 id="victory-title">逃生大成功！</h2>
+        <p id="victory-subtitle">你成功擊敗了關卡 Boss，游向更寬廣的大海！</p>
+        <div id="victory-stats" class="run-stats-row"></div>
+        <div class="victory-actions">
+          <button id="victory-next-btn" class="btn btn-primary">➡️ 挑戰下一關</button>
+          <button id="victory-replay-btn" class="btn btn-secondary">🔄 再戰本關</button>
+          <button id="victory-menu-btn" class="btn btn-ghost">🏠 返回大廳</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
