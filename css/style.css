@@ -53,6 +53,10 @@ html, body {
   touch-action: none;
 }
 
+body.chef-mode-active #game-canvas {
+  cursor: crosshair;
+}
+
 #screen-fx {
   position: fixed;
   inset: 0;
@@ -331,9 +335,11 @@ html, body {
 
 .mode-switcher {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   padding: 6px;
-  border-radius: 999px;
+  border-radius: 28px;
   background: rgba(4, 24, 38, 0.78);
   border: 1.5px solid var(--border-glass);
   backdrop-filter: blur(10px);
@@ -1813,4 +1819,122 @@ html, body {
   .capture-alert { font-size: 20px; }
   .struggle-meters { margin: 8px 0; gap: 6px; }
   .capture-tip { display: none; }
+}
+
+/* Chef Mode Toolbar */
+.chef-toolbar {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 22px;
+  background: rgba(6, 22, 34, 0.86);
+  border: 1.5px solid rgba(255, 212, 71, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+  z-index: 15;
+  max-width: calc(100vw - 16px);
+}
+
+.chef-tool-btn {
+  position: relative;
+  overflow: hidden;
+  width: 106px;
+  min-height: 92px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(160deg, rgba(22, 60, 86, 0.92), rgba(10, 28, 44, 0.95));
+  color: #fff;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 6px;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.chef-tool-btn:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 228, 94, 0.72);
+}
+
+.chef-tool-btn.active {
+  border-color: #ffe45e;
+  background: linear-gradient(160deg, rgba(168, 46, 36, 0.92), rgba(76, 20, 28, 0.96));
+  box-shadow: 0 0 18px rgba(255, 212, 71, 0.6), inset 0 0 12px rgba(255, 220, 100, 0.2);
+  transform: translateY(-4px) scale(1.04);
+}
+
+.chef-tool-btn.no-energy {
+  opacity: 0.5;
+}
+
+.chef-tool-icon {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.chef-tool-name {
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.chef-tool-cost {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffd447;
+}
+
+.chef-tool-key {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 6px;
+  padding: 1px 5px;
+}
+
+.chef-tool-cd {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 900;
+  color: #ffe866;
+  background: rgba(0, 10, 18, 0.72);
+  pointer-events: none;
+}
+
+.chef-tool-cd.hidden {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .chef-toolbar {
+    gap: 5px;
+    padding: 6px;
+    border-radius: 18px;
+  }
+  .chef-tool-btn {
+    width: 66px;
+    min-height: 76px;
+    padding: 6px 2px;
+    border-radius: 12px;
+  }
+  .chef-tool-icon { font-size: 24px; }
+  .chef-tool-name { font-size: 10px; }
+  .chef-tool-cost { font-size: 10px; }
+  .chef-tool-key { display: none; }
 }

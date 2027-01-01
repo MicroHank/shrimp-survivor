@@ -895,6 +895,23 @@ export const CHEF_TAUNTS = {
   ],
 };
 
+export const CHEF_TOOLS = [
+  { id: 'scoop_net', kind: 'scoop_net', name: '大抄網', icon: '🕸️', key: '1', cost: 20, cd: 1.3, telegraph: 0.58, desc: '範圍大，可一次撈 2 隻' },
+  { id: 'tongs', kind: 'tongs', name: '瞬殺鐵夾', icon: '🥢', key: '2', cost: 16, cd: 1.0, telegraph: 0.34, desc: '超快預警，專抓滑溜蝦' },
+  { id: 'chili_oil', kind: 'chili_oil', name: '辣油炸彈', icon: '🌶️', key: '3', cost: 24, cd: 2.2, telegraph: 0.52, desc: '範圍爆傷＋減速' },
+  { id: 'heater_rod', kind: 'heater_rod', name: '漏電加溫棒', icon: '⚡', key: '4', cost: 28, cd: 3.2, telegraph: 0.58, desc: '橫排電擊麻痺封位' },
+  { id: 'crab_sweep', kind: 'sweeping_net', name: '紅蟳橫掃大招', icon: '🦀', key: '5', cost: 44, cd: 7.2, telegraph: 0.4, desc: '巨網＋雙紅蟳清場！' },
+];
+
+export const SHRIMP_TAUNTS = [
+  '略略略～撈不到我！',
+  '老闆手速太慢啦！',
+  '想烤我？再練十年！',
+  '滑溜溜～拜拜囉！',
+  '你網子破洞啦老闆！',
+  '這隻蝦會走位，氣死你！',
+];
+
 export function getAccessoryById(id) {
   return ACCESSORIES.find((a) => a.id === id) || ACCESSORIES[0];
 }

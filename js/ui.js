@@ -1,6 +1,7 @@
 // UI controller connecting menus, HUD, keybind settings, modals, and EndingScenePlayer
 import {
   ACCESSORIES,
+  CHEF_TOOLS,
   DEFAULT_KEYBINDS,
   ENDINGS,
   KEYBIND_LABELS,
@@ -40,6 +41,7 @@ export class GameUI {
     this.listeningKeyId = null;
 
     this.applySavedAudio();
+    this.renderChefToolbar();
     this.bindEvents();
     this.refreshMenu();
     this.syncKeybindBadges();
@@ -65,6 +67,10 @@ export class GameUI {
   }
 
   applyDpadVisibility() {
+    if (this.game && this.game.runMode === 'chef' && this.game.mode !== 'menu') {
+      $('virtual-dpad').classList.add('hidden');
+      return;
+    }
     const isTouch =
       'ontouchstart' in window ||
       navigator.maxTouchPoints > 0 ||
@@ -73,6 +79,34 @@ export class GameUI {
     const show = getSave().settings.showDpad || isTouch || isNarrow;
     $('setting-dpad-toggle').checked = getSave().settings.showDpad;
     $('virtual-dpad').classList.toggle('hidden', !show);
+  }
+
+  renderChefToolbar() {
+    const bar = $('chef-toolbar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    CHEF_TOOLS.forEach((tool) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chef-tool-btn';
+      btn.dataset.toolId = tool.id;
+      btn.title = `${tool.name}：${tool.desc}`;
+      btn.innerHTML = `
+        <span class="chef-tool-key">${tool.key}</span>
+        <span class="chef-tool-icon">${tool.icon}</span>
+        <span class="chef-tool-name">${tool.name}</span>
+        <span class="chef-tool-cost">🔥 ${tool.cost}</span>
+        <span class="chef-tool-cd hidden"></span>
+      `;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        sound.unlock();
+        sound.playClick();
+        this.game.selectChefTool(tool.id);
+      });
+      bar.appendChild(btn);
+    });
   }
 
   bindEvents() {
@@ -92,7 +126,7 @@ export class GameUI {
       this.startStage(getSave().selectedStage, getSave().gameMode || 'campaign');
     });
 
-    // Dual Mode Switcher (Campaign vs AI Battle Royale)
+    // Triple Mode Switcher (Campaign vs AI Battle Royale vs Chef Mode)
     const setMode = (mode) => {
       const save = getSave();
       save.gameMode = mode;
@@ -102,6 +136,22 @@ export class GameUI {
     };
     $('mode-campaign-btn').addEventListener('click', () => setMode('campaign'));
     $('mode-battle-btn').addEventListener('click', () => setMode('battle'));
+    $('mode-chef-btn').addEventListener('click', () => setMode('chef'));
+
+    // Chef Mode direct 3D canvas aiming & throwing
+    const canvas = $('game-canvas');
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+        this.game.handleChefPointerMove(e.clientX, e.clientY);
+      }
+    });
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+        e.preventDefault();
+        sound.unlock();
+        this.game.handleChefPointerDown(e.clientX, e.clientY);
+      }
+    });
 
     // Stage quick prev/next switcher on Main Menu
     $('stage-prev-btn').addEventListener('click', () => {
@@ -251,6 +301,17 @@ export class GameUI {
       });
 
       // Allow mobile players to wiggle free directly using the bottom-left D-pad when caught
+      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+        if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
+          const idx = Number(e.code.replace('Digit', '')) - 1;
+          if (CHEF_TOOLS[idx]) {
+            sound.playClick();
+            this.game.selectChefTool(CHEF_TOOLS[idx].id);
+          }
+          return;
+        }
+      }
+
       if (this.game.mode === 'captured') {
         const horiz = active.left && !active.right ? 'left' : active.right && !active.left ? 'right' : null;
         if (horiz && horiz !== lastCaptureHoriz) {
@@ -432,6 +493,17 @@ export class GameUI {
         }
       }
 
+      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+        if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
+          const idx = Number(e.code.replace('Digit', '')) - 1;
+          if (CHEF_TOOLS[idx]) {
+            sound.playClick();
+            this.game.selectChefTool(CHEF_TOOLS[idx].id);
+          }
+          return;
+        }
+      }
+
       if (this.game.mode === 'captured') {
         if (e.code === binds.left) this.flashWiggleBtn('wiggle-left-btn');
         if (e.code === binds.right) this.flashWiggleBtn('wiggle-right-btn');
@@ -478,23 +550,31 @@ export class GameUI {
 
   startStage(stageIdx, runMode = getSave().gameMode || 'campaign') {
     sound.unlock();
+    const isChef = runMode === 'chef';
+    document.body.classList.toggle('chef-mode-active', isChef);
     $('menu-overlay').classList.add('hidden');
     $('hud-overlay').classList.remove('hidden');
     $('capture-overlay').classList.add('hidden');
     $('boss-warning-banner').classList.add('hidden');
     $('kill-feed').innerHTML = '';
     $('chef-taunt-banner').classList.add('hidden');
+    $('action-buttons').classList.toggle('hidden', isChef);
+    $('chef-toolbar').classList.toggle('hidden', !isChef);
     this.hideTip();
     this.syncKeybindBadges();
     const sh = getShrimpById(getSave().selectedShrimp);
     $('skill-orb-icon').textContent = sh.skill.icon;
     $('skill-orb-name').textContent = sh.skill.name;
     this.game.startRun(stageIdx, runMode);
+    this.applyDpadVisibility();
   }
 
   showMenu() {
+    document.body.classList.remove('chef-mode-active');
     $('hud-overlay').classList.add('hidden');
     $('capture-overlay').classList.add('hidden');
+    $('action-buttons').classList.remove('hidden');
+    $('chef-toolbar').classList.add('hidden');
     $('kill-feed').innerHTML = '';
     $('chef-taunt-banner').classList.add('hidden');
     this.renderRivalTags([]);
@@ -502,6 +582,7 @@ export class GameUI {
     $('menu-overlay').classList.remove('hidden');
     this.game.returnToMenu();
     this.refreshMenu();
+    this.applyDpadVisibility();
   }
 
   syncKeybindBadges() {
@@ -529,17 +610,32 @@ export class GameUI {
     $('meta-level-badge').textContent = `Lv.${getTotalMetaLevels()}`;
     $('ending-count-badge').textContent = `${save.unlockedEndings.length}/${ENDINGS.length}`;
 
-    // Dual Mode Switcher UI
-    const isBattle = save.gameMode === 'battle';
-    $('mode-campaign-btn').classList.toggle('active', !isBattle);
+    // Triple Mode Switcher UI
+    const mode = save.gameMode || 'campaign';
+    const isBattle = mode === 'battle';
+    const isChef = mode === 'chef';
+    $('mode-campaign-btn').classList.toggle('active', mode === 'campaign');
     $('mode-battle-btn').classList.toggle('active', isBattle);
-    $('start-game-btn').innerHTML = isBattle
-      ? '<span>⚔️ 開戰！成為唯一倖存蝦</span>'
-      : '<span>🚀 開始逃生</span>';
-    const bStats = save.battleStats || { wins: 0, kills: 0, games: 0 };
-    const pill = $('battle-record-pill');
-    pill.textContent = `🏆 吃雞 ${bStats.wins} 勝 ・ 😈 陷害 ${bStats.kills} 隻`;
-    pill.classList.toggle('hidden', !isBattle);
+    $('mode-chef-btn').classList.toggle('active', isChef);
+
+    if (isChef) {
+      $('hero-shrimp-icon').textContent = '👨‍🍳';
+      $('hero-shrimp-name').textContent = '流水蝦大老闆';
+      $('hero-shrimp-skill').textContent = '點擊水面下網抓 8 隻 AI 活蝦！';
+      $('start-game-btn').innerHTML = '<span>👨‍🍳 開店營業！狂撈活蝦</span>';
+      const cStats = save.chefStats || { wins: 0, caught: 0, games: 0 };
+      const pill = $('battle-record-pill');
+      pill.textContent = `👨‍🍳 清缸 ${cStats.wins} 勝 ・ 🍽️ 料理 ${cStats.caught} 隻`;
+      pill.classList.remove('hidden');
+    } else {
+      $('start-game-btn').innerHTML = isBattle
+        ? '<span>⚔️ 開戰！成為唯一倖存蝦</span>'
+        : '<span>🚀 開始逃生</span>';
+      const bStats = save.battleStats || { wins: 0, kills: 0, games: 0 };
+      const pill = $('battle-record-pill');
+      pill.textContent = `🏆 吃雞 ${bStats.wins} 勝 ・ 😈 陷害 ${bStats.kills} 隻`;
+      pill.classList.toggle('hidden', !isBattle);
+    }
 
     // Stage switcher summary (clamp safely if save had an old stage index)
     if (save.selectedStage < 0 || save.selectedStage >= STAGES.length) {
@@ -834,6 +930,55 @@ export class GameUI {
 
   // --- Callbacks from 3D Engine ---
   updateHud(data) {
+    if (data.runMode === 'chef') {
+      $('hud-shrimp-icon').textContent = '👨‍🍳';
+      $('hud-shrimp-name').textContent = '流水蝦大老闆';
+      $('hud-level').textContent = `上桌 ${data.chefCaught}/${data.chefTotal}`;
+      const ePct = Math.max(0, Math.min(100, (data.chefEnergy / Math.max(1, data.chefMaxEnergy)) * 100));
+      $('hud-hp-fill').style.width = `${ePct}%`;
+      $('hud-hp-text').textContent = `🔥 灶火 ${Math.floor(data.chefEnergy)}/${data.chefMaxEnergy}`;
+      const pPct = Math.max(0, Math.min(100, (data.chefCaught / Math.max(1, data.chefTotal)) * 100));
+      $('hud-xp-fill').style.width = `${pPct}%`;
+      $('hud-xp-text').textContent = `🍽️ 進度 ${data.chefCaught}/${data.chefTotal}`;
+      $('hud-stage-name').textContent = `👨‍🍳 流水蝦老闆・剩餘 ${data.aliveCount}/${data.chefTotal} 隻`;
+      $('hud-timer').textContent = formatClock(data.timeLeft);
+      $('hud-distance').textContent = `${data.chefCaught}/${data.chefTotal}`;
+      $('hud-coins').textContent = data.coins;
+      const comboEl = $('hud-combo');
+      if (data.chefCombo >= 2) {
+        comboEl.textContent = `🔥 連單 x${data.chefCombo}`;
+        comboEl.classList.remove('hidden');
+      } else {
+        comboEl.classList.add('hidden');
+      }
+      $('hud-buffs').innerHTML = '';
+      $('event-banner').classList.add('hidden');
+      $('stage-timer-box').classList.remove('hidden');
+      $('boss-bar-box').classList.add('hidden');
+
+      const bar = $('chef-toolbar');
+      if (bar) {
+        for (const btn of bar.children) {
+          const id = btn.dataset.toolId;
+          const tool = CHEF_TOOLS.find((t) => t.id === id);
+          if (!tool) continue;
+          const cd = (data.chefToolCds && data.chefToolCds[id]) || 0;
+          btn.classList.toggle('active', data.chefSelectedTool === id);
+          btn.classList.toggle('no-energy', data.chefEnergy < tool.cost);
+          const cdEl = btn.querySelector('.chef-tool-cd');
+          if (cdEl) {
+            if (cd > 0.05) {
+              cdEl.textContent = cd.toFixed(1);
+              cdEl.classList.remove('hidden');
+            } else {
+              cdEl.classList.add('hidden');
+            }
+          }
+        }
+      }
+      return;
+    }
+
     $('hud-shrimp-icon').textContent = data.shrimp.icon;
     $('hud-shrimp-name').textContent = data.shrimp.name;
     $('hud-level').textContent = data.level;
@@ -1001,7 +1146,36 @@ export class GameUI {
     this.endingPlayer.start(ending.id, accessoryId || getSave().selectedAccessory || 'none');
   }
 
-  showVictoryModal({ stageName, hasNextStage, isBattleWin = false, battleKills = 0, stats }) {
+  showVictoryModal({
+    stageName,
+    hasNextStage,
+    isBattleWin = false,
+    battleKills = 0,
+    isChefResult = false,
+    isChefWin = false,
+    chefCaught = 0,
+    chefTotal = 8,
+    stats,
+  }) {
+    if (isChefResult) {
+      const escaped = Math.max(0, chefTotal - chefCaught);
+      $('victory-title').textContent = isChefWin
+        ? '🏆 清缸神廚！滿漢全席大豐收！'
+        : '😭 營業結束！被活蝦戲耍的老闆...';
+      $('victory-subtitle').textContent = isChefWin
+        ? `你成功把 ${chefCaught} 隻活蝦全部端上桌啦！剩餘 ${stats.timeLeft} 秒！`
+        : `還有 ${escaped} 隻滑溜活蝦在魚缸裡嘲笑你…下次記得先用電棒麻痺或猛拉！`;
+      $('victory-next-btn').classList.add('hidden');
+      $('victory-stats').innerHTML = `
+        <div class="stat-chip">營業耗時<strong>${formatClock(stats.time)}</strong></div>
+        <div class="stat-chip">料理隻數<strong>${chefCaught}/${chefTotal} 隻</strong></div>
+        <div class="stat-chip">清缸獎金<strong>+${stats.bonusCoins} 🪙</strong></div>
+        <div class="stat-chip">本局營業額<strong>+${stats.coins} 🪙</strong></div>
+      `;
+      $('victory-modal').classList.remove('hidden');
+      return;
+    }
+
     $('victory-title').textContent = isBattleWin
       ? '🏆 大逃殺吃雞！水箱唯一倖存蝦！'
       : `🏆 通關：${stageName}`;

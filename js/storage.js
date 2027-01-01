@@ -9,7 +9,7 @@ function createDefaultSave() {
     selectedShrimp: 'white',
     selectedAccessory: 'none',
     selectedStage: 0,
-    gameMode: 'campaign', // 'campaign' | 'battle'
+    gameMode: 'campaign', // 'campaign' | 'battle' | 'chef'
     unlockedShrimps: ['white', 'thai'],
     unlockedAccessories: ['none', 'sunglasses'],
     clearedStages: [],
@@ -33,6 +33,12 @@ function createDefaultSave() {
       wins: 0,
       kills: 0,
       games: 0,
+    },
+    chefStats: {
+      wins: 0,
+      caught: 0,
+      games: 0,
+      bestTime: 0,
     },
     settings: {
       soundEnabled: true,
@@ -68,7 +74,8 @@ function loadSave() {
       metaLevels: { ...def.metaLevels, ...(parsed.metaLevels || {}) },
       bestStats: { ...def.bestStats, ...(parsed.bestStats || {}) },
       battleStats: { ...def.battleStats, ...(parsed.battleStats || {}) },
-      gameMode: parsed.gameMode === 'battle' ? 'battle' : 'campaign',
+      chefStats: { ...def.chefStats, ...(parsed.chefStats || {}) },
+      gameMode: ['campaign', 'battle', 'chef'].includes(parsed.gameMode) ? parsed.gameMode : 'campaign',
       settings: {
         ...def.settings,
         ...(parsed.settings || {}),
@@ -138,6 +145,20 @@ export function recordBattleResult({ won = false, kills = 0 }) {
   state.battleStats.games += 1;
   state.battleStats.kills += Math.max(0, Math.round(kills));
   if (won) state.battleStats.wins += 1;
+  persistSave();
+}
+
+export function recordChefResult({ won = false, caught = 0, elapsed = 0 }) {
+  if (!state.chefStats) state.chefStats = { wins: 0, caught: 0, games: 0, bestTime: 0 };
+  state.chefStats.games += 1;
+  state.chefStats.caught += Math.max(0, Math.round(caught));
+  if (won) {
+    state.chefStats.wins += 1;
+    const t = Math.max(1, Math.round(elapsed));
+    if (state.chefStats.bestTime === 0 || t < state.chefStats.bestTime) {
+      state.chefStats.bestTime = t;
+    }
+  }
   persistSave();
 }
 
