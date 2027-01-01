@@ -162,6 +162,13 @@ export class GameUI {
     $('mode-battle-btn').addEventListener('click', () => setMode('battle'));
     $('mode-chef-btn').addEventListener('click', () => setMode('chef'));
 
+    // Quick-open shrimp selector when clicking the selected shrimp pill (non-chef modes)
+    $('selected-shrimp-pill').addEventListener('click', () => {
+      if ((getSave().gameMode || 'campaign') === 'chef') return;
+      sound.playClick();
+      this.openModal('shrimp-modal');
+    });
+
     // Chef Mode direct 3D canvas aiming & throwing (single-player chef + P2P multiplayer chef)
     const isChefInteractive = () =>
       this.game.mode === 'playing' &&
@@ -753,23 +760,24 @@ export class GameUI {
     $('mode-battle-btn').classList.toggle('active', isBattle);
     $('mode-chef-btn').classList.toggle('active', isChef);
 
+    const pill = $('battle-record-pill');
+    $('selected-shrimp-pill').classList.toggle('clickable', !isChef);
+    pill.classList.remove('hidden');
+
     if (isChef) {
       $('hero-shrimp-icon').textContent = '🍽️';
       $('hero-shrimp-name').textContent = '流水蝦客人';
       $('hero-shrimp-skill').textContent = '點擊水面下網抓 8 隻 AI 活蝦！';
       $('start-game-btn').innerHTML = '<span>🍽️ 入座開吃！狂撈活蝦</span>';
       const cStats = save.chefStats || { wins: 0, caught: 0, games: 0 };
-      const pill = $('battle-record-pill');
       pill.textContent = `🍽️ 清缸 ${cStats.wins} 勝 ・ 🦐 料理 ${cStats.caught} 隻`;
-      pill.classList.remove('hidden');
-    } else {
-      $('start-game-btn').innerHTML = isBattle
-        ? '<span>⚔️ 開戰！成為唯一倖存蝦</span>'
-        : '<span>🚀 開始逃生</span>';
+    } else if (isBattle) {
+      $('start-game-btn').innerHTML = '<span>⚔️ 開戰！成為唯一倖存蝦</span>';
       const bStats = save.battleStats || { wins: 0, kills: 0, games: 0 };
-      const pill = $('battle-record-pill');
       pill.textContent = `🏆 吃雞 ${bStats.wins} 勝 ・ 😈 陷害 ${bStats.kills} 隻`;
-      pill.classList.toggle('hidden', !isBattle);
+    } else {
+      $('start-game-btn').innerHTML = '<span>🚀 開始逃生</span>';
+      pill.textContent = `🗺️ 已通關 ${save.clearedStages.length}/${STAGES.length} 關`;
     }
 
     // Stage switcher summary (clamp safely if save had an old stage index)
