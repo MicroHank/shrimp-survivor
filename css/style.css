@@ -1964,6 +1964,8 @@ body.chef-mode-active #game-canvas {
 
 .mp-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   background: rgba(4, 24, 38, 0.85);
   border: 1.5px solid var(--border-glass);
   border-radius: 12px;
@@ -1999,11 +2001,19 @@ body.chef-mode-active #game-canvas {
 
 .mp-join-row {
   display: flex;
+  align-items: stretch;
   gap: 10px;
+}
+
+.mp-join-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .mp-code-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   background: rgba(4, 24, 38, 0.9);
   border: 2px solid rgba(94, 252, 232, 0.55);
   border-radius: 14px;
@@ -2097,7 +2107,8 @@ body.chef-mode-active #game-canvas {
   font-size: 16px;
   font-weight: 900;
   color: var(--accent-aqua);
-  min-width: 190px;
+  min-width: 0;
+  flex: 1;
   text-align: center;
 }
 
@@ -2195,6 +2206,13 @@ body.chef-mode-active #game-canvas {
 .mp-score-row.is-shrimp { border-left: 4px solid #38ffea; }
 
 @media (max-width: 640px) {
+  .mp-nick-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .mp-join-row { flex-direction: column; }
+  .mp-join-row .btn { width: 100%; padding: 14px; font-size: 20px; }
+  .mp-code-input { font-size: 24px; letter-spacing: 0.22em; }
+  .mp-room-header { flex-direction: column; align-items: stretch; }
+  .mp-room-code-box { justify-content: center; }
+  .mp-room-actions .btn { width: 100%; }
   .mp-role-grid { grid-template-columns: 1fr; }
   .btn-xl-sub { padding: 14px 22px; font-size: 18px; }
 }
