@@ -123,6 +123,8 @@ class SoundManager {
     this.bgmBus = null;
     this.bgmFilter = null;
     this.bgmTimer = null;
+    this.iosAudioEl = null;
+    this.iosSilentPlayed = false;
     this.desiredTrack = 'menu';
     this.currentTrack = 'none';
     this.stageIdx = 0;
@@ -137,13 +139,19 @@ class SoundManager {
         if (document.hidden) {
           this.ctx.suspend().catch(() => {});
         } else if (this.enabled || this.bgmEnabled) {
-          this.ctx.resume().catch(() => {});
-          if (this.ctx.currentTime > this.nextNoteTime) {
-            this.nextNoteTime = this.ctx.currentTime + 0.05;
-          }
+          this.ctx.resume().then(() => {
+            if (this.ctx) {
+              this.nextNoteTime = this.ctx.currentTime + 0.05;
+              this.updateBgmGain();
+            }
+          }).catch(() => {});
         }
       });
     }
+  }
+
+  isRunning() {
+    return Boolean(this.ctx && this.ctx.state === 'running');
   }
 
   configure({ soundEnabled, volume, bgmEnabled, bgmVolume }) {
@@ -163,6 +171,41 @@ class SoundManager {
 
   unlock() {
     if (typeof window === 'undefined') return;
+
+    // iOS 17+: switch audio session to playback so sound works even with silent switch ON
+    try {
+      if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') {
+        navigator.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore unsupported audioSession API
+    }
+
+    // Older iOS WKWebView (Chrome/Safari on iOS): play a tiny silent <audio> element once
+    // inside the user gesture to switch the WebView out of muted ambient mode.
+    if (!this.iosSilentPlayed && typeof Audio !== 'undefined') {
+      try {
+        if (!this.iosAudioEl) {
+          this.iosAudioEl = new Audio(
+            'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+          );
+          this.iosAudioEl.playsInline = true;
+          this.iosAudioEl.setAttribute('playsinline', '');
+          this.iosAudioEl.volume = 0.01;
+        }
+        const p = this.iosAudioEl.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            this.iosSilentPlayed = true;
+          }).catch(() => {});
+        } else {
+          this.iosSilentPlayed = true;
+        }
+      } catch {
+        // Ignore HTMLAudio restrictions
+      }
+    }
+
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
@@ -180,9 +223,32 @@ class SoundManager {
       this.bgmFilter.connect(this.ctx.destination);
       this.updateBgmGain();
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+
+    // Synchronously play a 1-sample silent buffer inside the gesture stack to unlock iOS WebKit
+    try {
+      const silentBuf = this.ctx.createBuffer(1, 1, 22050);
+      const silentSrc = this.ctx.createBufferSource();
+      silentSrc.buffer = silentBuf;
+      silentSrc.connect(this.ctx.destination);
+      silentSrc.start(0);
+    } catch {
+      // Ignore if buffer playback fails
     }
+
+    // Resume handles both 'suspended' and iOS 'interrupted' states
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().then(() => {
+        if (!this.ctx) return;
+        this.updateBgmGain();
+        this.nextNoteTime = this.ctx.currentTime + 0.05;
+        if (this.desiredTrack && this.desiredTrack !== 'none' && !this.bgmTimer) {
+          this.currentTrack = this.desiredTrack;
+          this.stepIndex = 0;
+          this.startBgmLoop();
+        }
+      }).catch(() => {});
+    }
+
     if (this.desiredTrack && this.desiredTrack !== 'none' && !this.bgmTimer) {
       this.currentTrack = this.desiredTrack;
       this.stepIndex = 0;

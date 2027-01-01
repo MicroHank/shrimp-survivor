@@ -75,9 +75,14 @@ export class GameUI {
   }
 
   bindEvents() {
-    // Unlock audio on first gesture
-    window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
-    window.addEventListener('keydown', () => sound.unlock(), { once: true });
+    // iOS Chrome/Safari (WKWebView) audio unlock: re-attempt whenever audio is not yet running
+    const ensureAudioUnlocked = () => {
+      if (!sound.isRunning()) sound.unlock();
+    };
+    window.addEventListener('touchstart', ensureAudioUnlocked, { passive: true });
+    window.addEventListener('touchend', ensureAudioUnlocked, { passive: true });
+    window.addEventListener('click', ensureAudioUnlocked, { passive: true });
+    window.addEventListener('keydown', ensureAudioUnlocked, { passive: true });
 
     // Start game
     $('start-game-btn').addEventListener('click', () => {
