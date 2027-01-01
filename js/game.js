@@ -137,6 +137,11 @@ export class ShrimpSurvivorGame {
     this.dashTimer = 0;
     this.stealthTimer = 0;
     this.speedBoostTimer = 0;
+    this.slowTimer = 0;
+    this.burnTimer = 0;
+    this.burnTick = 0;
+    this.stunTimer = 0;
+    this.lastDamageCause = null;
     this.chiliTimer = 2.0;
     this.decoyCd = 0;
     this.shieldCharges = 0;
@@ -503,7 +508,8 @@ export class ShrimpSurvivorGame {
       this.spawnRingFX(this.pos, 0x62f2ff, 4.0, 0.38);
       this.floatText(this.pos, '尾扇噴射！', 'dodge');
       if (this.mode === 'captured') {
-        this.addEscapeProgress(55 * powerMult);
+        this.captureState.hoistSlowTimer = Math.max(this.captureState.hoistSlowTimer, 1.0);
+        this.addEscapeProgress(38 * powerMult);
       }
     } else if (id === 'thai') {
       this.spawnRingFX(this.pos, 0x2e9dff, 6.2, 0.48);
@@ -521,8 +527,8 @@ export class ShrimpSurvivorGame {
       this.spawnRingFX(this.pos, 0x6ef08f, 5.2, 0.55);
       this.floatText(this.pos, '墨藻煙幕！', 'dodge');
       if (this.mode === 'captured') {
-        this.captureState.hoistSlowTimer = 2.6;
-        this.addEscapeProgress(60 * powerMult);
+        this.captureState.hoistSlowTimer = 2.2;
+        this.addEscapeProgress(42 * powerMult);
       }
     } else if (id === 'mantis') {
       this.spawnRingFX(this.pos, 0x36f5c9, 7.5, 0.5);
@@ -538,7 +544,8 @@ export class ShrimpSurvivorGame {
       this.magnetizeAllCollectibles();
       this.floatText(this.pos, '百蝦大暴走！', 'ally');
       if (this.mode === 'captured') {
-        this.completeEscape(2.2);
+        this.captureState.hoistSlowTimer = Math.max(this.captureState.hoistSlowTimer, 2.2);
+        this.addEscapeProgress(72 * powerMult);
       }
     }
 
@@ -557,8 +564,9 @@ export class ShrimpSurvivorGame {
     this.spawnAllies(this.allyCount, false);
     this.floatText(this.pos, `蝦友來救駕 x${this.allyCount}！`, 'ally');
     if (this.mode === 'captured') {
-      this.addEscapeProgress(42 * this.allyPower);
-      this.captureState.hoistProgress = Math.max(0, this.captureState.hoistProgress - 16);
+      this.addEscapeProgress(28 * this.allyPower);
+      this.captureState.hoistProgress = Math.max(0, this.captureState.hoistProgress - 10);
+      this.captureState.hoistSlowTimer = Math.max(this.captureState.hoistSlowTimer, 2.0);
     }
     this.pushHud();
   }
@@ -666,6 +674,8 @@ export class ShrimpSurvivorGame {
     }
 
     const toolKind = h ? h.kind : 'boss';
+    const netMult = toolKind === 'scoop_net' || toolKind === 'sweeping_net' ? 1.18 : 1.0;
+    const fatigue = Math.min(11, this.escapesCount * 2.2);
     this.captureState = {
       toolKind,
       toolLabel: `被「${HAZARD_NAMES[toolKind] || '人類大撈網'}」抓住了！`,
@@ -673,8 +683,9 @@ export class ShrimpSurvivorGame {
       escapeProgress: 0,
       hoistProgress: 0,
       lastDir: null,
-      hoistSpeed: (14.5 + this.stageIdx * 1.95) * this.shrimp.hoistResist,
+      hoistSpeed: (21.5 + this.stageIdx * 2.1 + fatigue) * netMult * this.shrimp.hoistResist,
       hoistSlowTimer: 0,
+      squeezeTick: 0,
       startPos: this.pos.clone(),
     };
     this.mode = 'captured';
@@ -689,11 +700,50 @@ export class ShrimpSurvivorGame {
     this.cb.onCapture(this.captureState);
   }
 
+  takeDirectDamage(rawDmg, causeKind, opts = {}) {
+    if (this.invulnTimer > 0 || this.mode !== 'playing') return;
+
+    if (this.shieldCharges > 0) {
+      this.shieldCharges -= 1;
+      this.shieldRegenTimer = 12;
+      this.rebuildShieldBubbles();
+      this.invulnTimer = 1.1;
+      sound.playShieldBlock();
+      this.spawnRingFX(this.pos, 0x8be9ff, 3.6, 0.38);
+      this.floatText(this.pos, '🫧 泡泡盾擋下！', 'shield');
+      return;
+    }
+
+    const dmg = Math.max(4, Math.round(rawDmg * (1 - this.def / 100)));
+    this.hp = Math.max(0, this.hp - dmg);
+    this.lastDamageCause = causeKind;
+    this.invulnTimer = 0.78;
+    this.shakeAmt = Math.max(this.shakeAmt, 0.45);
+    sound.playTrapHit(causeKind);
+
+    if (opts.slow) this.slowTimer = Math.max(this.slowTimer, opts.slow);
+    if (opts.burn) {
+      this.burnTimer = Math.max(this.burnTimer, opts.burn);
+      this.burnTick = 0.55;
+    }
+    if (opts.stun) this.stunTimer = Math.max(this.stunTimer, opts.stun);
+    if (opts.knockX) {
+      this.pos.x = THREE.MathUtils.clamp(this.pos.x + opts.knockX, BOUNDS.minX, BOUNDS.maxX);
+    }
+
+    this.spawnRingFX(this.pos, opts.fxColor || 0xff6b4a, 3.4, 0.36);
+    this.floatText(this.pos, opts.label ? `${opts.label} -${dmg}` : `-${dmg} HP`, 'damage');
+
+    if (this.hp <= 0) {
+      this.triggerEnding(causeKind);
+    }
+  }
+
   handleWiggle(dir) {
     if (this.mode !== 'captured' || !this.captureState) return;
     const isAlternate = this.captureState.lastDir !== dir;
     this.captureState.lastDir = dir;
-    const mult = isAlternate ? 1.15 : 0.45;
+    const mult = isAlternate ? 0.56 : 0.14;
     const gain = this.escapePower * mult;
     this.addEscapeProgress(gain);
     this.shakeAmt = Math.max(this.shakeAmt, 0.28);
@@ -740,17 +790,28 @@ export class ShrimpSurvivorGame {
   }
 
   // --- Ending & Victory ---
-  triggerEnding() {
+  triggerEnding(causeKind = null) {
     this.mode = 'ending';
     this.cb.onScreenFx('');
     this.cb.onCapture(null);
 
-    // Choose ending with preference for stage's themed dishes and un-unlocked ones!
+    const causeMap = {
+      salt_bomb: ['salt_baked'],
+      chili_oil: ['thai_sauce', 'three_cup'],
+      soy_cloud: ['sushi', 'garlic_steam'],
+      heater_rod: ['grilled', 'tempura'],
+    };
+    const cause = causeKind || this.lastDamageCause;
+    const themed = causeMap[cause];
+
+    // Choose ending: strongly favor matching trap dish, else stage preference & un-unlocked ones!
     const save = getSave();
     const preferred = this.stage.preferredEndings || [];
     const uncollectedPref = preferred.filter((id) => !save.unlockedEndings.includes(id));
     let endingId;
-    if (uncollectedPref.length > 0 && Math.random() < 0.72) {
+    if (themed && Math.random() < 0.72) {
+      endingId = themed[Math.floor(Math.random() * themed.length)];
+    } else if (uncollectedPref.length > 0 && Math.random() < 0.72) {
       endingId = uncollectedPref[Math.floor(Math.random() * uncollectedPref.length)];
     } else if (Math.random() < 0.65) {
       endingId = preferred[Math.floor(Math.random() * preferred.length)];
@@ -861,8 +922,14 @@ export class ShrimpSurvivorGame {
       kind = 'sweeping_net';
     }
 
-    const isOncoming = kind === 'sweeping_net' || kind === 'ice_cube' || kind === 'vortex';
-    const aimPlayer = this.stealthTimer <= 0 && Math.random() < 0.58;
+    const isOncoming =
+      kind === 'sweeping_net' ||
+      kind === 'ice_cube' ||
+      kind === 'vortex' ||
+      kind === 'soy_cloud' ||
+      kind === 'crab_ambush';
+    const isDamageBomb = kind === 'salt_bomb' || kind === 'chili_oil' || kind === 'heater_rod';
+    const aimPlayer = this.stealthTimer <= 0 && Math.random() < 0.62;
     const tx = aimPlayer
       ? THREE.MathUtils.clamp(this.pos.x + (Math.random() - 0.5) * 1.9, BOUNDS.minX + 0.6, BOUNDS.maxX - 0.6)
       : BOUNDS.minX + 0.7 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.4);
@@ -877,6 +944,11 @@ export class ShrimpSurvivorGame {
     if (isOncoming) {
       mesh.position.set(tx, ty, -36);
       this.worldGroup.add(mesh);
+      const spdMult =
+        kind === 'ice_cube' ? 0.92 :
+        kind === 'soy_cloud' ? 0.78 :
+        kind === 'crab_ambush' ? 1.05 :
+        1.15;
       this.hazards.push({
         kind,
         mesh,
@@ -884,27 +956,34 @@ export class ShrimpSurvivorGame {
         isOncoming: true,
         targetX: tx,
         targetY: ty,
+        baseX: tx,
+        phase: Math.random() * Math.PI * 2,
         radius,
-        speed: this.stage.forwardSpeed * (kind === 'ice_cube' ? 0.92 : 1.15),
+        speed: this.stage.forwardSpeed * spdMult,
         state: 'moving',
         dodged: false,
       });
     } else {
-      const ring = createWarningRing(radius);
+      const ring = createWarningRing(radius, isDamageBomb ? 0xffaa22 : 0xff3b47);
       ring.position.set(tx, ty, 0);
       this.worldGroup.add(ring);
 
       mesh.position.set(tx, 9.5, 0);
       this.worldGroup.add(mesh);
       sound.playDangerPing();
-      this.env.triggerHumanAction(tx, 0, 'scoop', 1.5);
-      this.env.spawnSurfaceRipple(tx, 0, 0xffd1d6);
+      if (!isDamageBomb) {
+        this.env.triggerHumanAction(tx, 0, 'scoop', 1.5);
+        this.env.spawnSurfaceRipple(tx, 0, 0xffd1d6);
+      } else {
+        this.env.spawnSurfaceRipple(tx, 0, 0xffe08a);
+      }
 
       this.hazards.push({
         kind,
         mesh,
         ring,
         isOncoming: false,
+        isDamageBomb,
         targetX: tx,
         targetY: ty,
         radius,
@@ -994,8 +1073,26 @@ export class ShrimpSurvivorGame {
     this.dashTimer = Math.max(0, this.dashTimer - dt);
     this.stealthTimer = Math.max(0, this.stealthTimer - dt);
     this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dt);
+    this.slowTimer = Math.max(0, this.slowTimer - dt);
+    this.stunTimer = Math.max(0, this.stunTimer - dt);
     this.decoyCd = Math.max(0, this.decoyCd - dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.9);
+
+    // Chili oil burn damage-over-time
+    if (this.mode === 'playing' && this.burnTimer > 0) {
+      this.burnTimer = Math.max(0, this.burnTimer - dt);
+      this.burnTick -= dt;
+      if (this.burnTick <= 0) {
+        this.burnTick = 0.65;
+        const bDmg = Math.max(3, Math.round((5 + this.stageIdx * 0.6) * (1 - this.def / 100)));
+        this.hp = Math.max(0, this.hp - bDmg);
+        this.floatText(this.pos, `🔥 灼燒 -${bDmg}`, 'damage');
+        if (this.hp <= 0) {
+          this.triggerEnding('chili_oil');
+          return;
+        }
+      }
+    }
 
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
@@ -1036,8 +1133,21 @@ export class ShrimpSurvivorGame {
       if (cs.hoistSlowTimer > 0) cs.hoistSlowTimer -= dt;
 
       cs.hoistProgress = Math.min(100, cs.hoistProgress + cs.hoistSpeed * slow * dt);
-      const decay = Math.max(2.0, 5.8 - (this.upgrades.frenzy_tail || 0) * 1.1);
+      const decay = Math.max(5.2, 12.5 - (this.upgrades.frenzy_tail || 0) * 1.6);
       cs.escapeProgress = Math.max(0, cs.escapeProgress - decay * dt);
+
+      // Continuous squeeze damage while trapped inside the net / hand / tongs
+      cs.squeezeTick = (cs.squeezeTick || 0) + dt;
+      if (cs.squeezeTick >= 0.8) {
+        cs.squeezeTick -= 0.8;
+        const sqDmg = Math.max(2, Math.round((3.5 + this.stageIdx * 0.45) * (1 - this.def / 100)));
+        this.hp = Math.max(0, this.hp - sqDmg);
+        this.floatText(this.pos, `-${sqDmg} 勒緊`, 'damage');
+        if (this.hp <= 0) {
+          this.triggerEnding(cs.toolKind);
+          return;
+        }
+      }
 
       // Lift shrimp visually toward surface
       this.pos.y = THREE.MathUtils.lerp(cs.startPos.y, 5.8, cs.hoistProgress / 100);
@@ -1090,7 +1200,12 @@ export class ShrimpSurvivorGame {
     const moveSpd =
       this.speed *
       (this.dashTimer > 0 ? 1.85 : 1.0) *
-      (this.speedBoostTimer > 0 ? 1.38 : 1.0);
+      (this.speedBoostTimer > 0 ? 1.38 : 1.0) *
+      (this.slowTimer > 0 ? 0.52 : 1.0) *
+      (this.stunTimer > 0 ? 0.18 : 1.0);
+    if (this.stunTimer > 0) {
+      this.pos.x = THREE.MathUtils.clamp(this.pos.x + Math.sin(this.time * 55) * 0.04, BOUNDS.minX, BOUNDS.maxX);
+    }
     this.vel.x = THREE.MathUtils.lerp(this.vel.x, ix * moveSpd, Math.min(1, dt * 13));
     this.vel.y = THREE.MathUtils.lerp(this.vel.y, iy * moveSpd, Math.min(1, dt * 13));
 
@@ -1250,19 +1365,61 @@ export class ShrimpSurvivorGame {
           h.mesh.rotation.x += dt * 1.4;
           h.mesh.rotation.y += dt * 1.1;
         } else if (h.kind === 'vortex') {
-          h.mesh.rotation.z += dt * 5.2;
+          h.mesh.rotation.z += dt * 5.6;
           const dxy = Math.hypot(h.mesh.position.x - this.pos.x, h.mesh.position.y - this.pos.y);
-          if (Math.abs(h.mesh.position.z) < 4.0 && dxy < 3.8) {
-            this.pos.x += (h.mesh.position.x - this.pos.x) * dt * 1.65;
-            this.pos.y += (h.mesh.position.y - this.pos.y) * dt * 1.65;
+          if (Math.abs(h.mesh.position.z) < 4.5 && dxy < 4.2) {
+            this.pos.x += (h.mesh.position.x - this.pos.x) * dt * 2.25;
+            this.pos.y += (h.mesh.position.y - this.pos.y) * dt * 2.25;
+          }
+        } else if (h.kind === 'soy_cloud') {
+          h.mesh.rotation.y += dt * 1.4;
+          h.mesh.rotation.z += dt * 0.9;
+        } else if (h.kind === 'crab_ambush') {
+          const sx = h.baseX + Math.sin(this.time * 3.2 + h.phase) * 2.1;
+          h.mesh.position.x = THREE.MathUtils.clamp(sx, BOUNDS.minX + 0.4, BOUNDS.maxX - 0.4);
+          h.targetX = h.mesh.position.x;
+          if (h.mesh.userData.pincers) {
+            h.mesh.userData.pincers.forEach((p, idx) => {
+              p.rotation.x = Math.sin(this.time * 9 + idx * Math.PI) * 0.25;
+            });
           }
         }
 
         if (Math.abs(h.mesh.position.z) < 1.05) {
           const dist = Math.hypot(h.mesh.position.x - this.pos.x, h.mesh.position.y - this.pos.y);
           if (dist < h.radius * 0.72 + playerR) {
-            this.triggerCapture(i);
-            return;
+            if (h.kind === 'sweeping_net') {
+              this.triggerCapture(i);
+              return;
+            }
+            if (!h.hitPlayer) {
+              h.hitPlayer = true;
+              if (h.kind === 'crab_ambush') {
+                const knockDir = this.pos.x >= h.mesh.position.x ? 1 : -1;
+                this.takeDirectDamage(22 + this.stageIdx * 2.5, 'crab_ambush', {
+                  knockX: knockDir * 1.25,
+                  label: '🦀 被紅蟳夾到!',
+                  fxColor: 0xff3b30,
+                });
+              } else if (h.kind === 'soy_cloud') {
+                this.takeDirectDamage(13 + this.stageIdx * 1.8, 'soy_cloud', {
+                  slow: 2.4,
+                  label: '🧴 沾滿醬油!',
+                  fxColor: 0x8d5524,
+                });
+              } else if (h.kind === 'ice_cube') {
+                this.takeDirectDamage(14 + this.stageIdx * 2.0, 'ice_cube', {
+                  slow: 2.8,
+                  label: '🧊 急凍結冰!',
+                  fxColor: 0x70e5ff,
+                });
+              } else if (h.kind === 'vortex') {
+                this.takeDirectDamage(15 + this.stageIdx * 2.0, 'vortex', {
+                  label: '🌀 漩渦捲傷!',
+                  fxColor: 0x38e8ff,
+                });
+              }
+            }
           } else if (!h.dodged && dist < h.radius + 1.35) {
             h.dodged = true;
             this.rewardDodge(true, h.mesh.position);
@@ -1309,25 +1466,62 @@ export class ShrimpSurvivorGame {
             h.mesh.userData.leftStick.rotation.z = -0.04;
             h.mesh.userData.rightStick.rotation.z = 0.04;
           }
-          const dist = Math.hypot(h.targetX - this.pos.x, h.targetY - this.pos.y);
-          if (dist < h.radius * 0.78 + playerR) {
-            this.triggerCapture(i);
-            return;
-          } else if (dist < h.radius + 1.45) {
-            this.rewardDodge(true, new THREE.Vector3(h.targetX, h.targetY, 0));
-          } else {
-            this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
-          }
+          if (h.isDamageBomb) {
+            const dx = Math.abs(this.pos.x - h.targetX);
+            const dy = Math.abs(this.pos.y - h.targetY);
+            const dist = Math.hypot(dx, dy);
+            const hit = h.kind === 'heater_rod'
+              ? dx < 2.2 + playerR * 0.5 && dy < 0.75 + playerR
+              : dist < h.radius * 0.85 + playerR;
 
-          // Did the plunging hazard catch another shrimp instead of the player?
-          if (!h.caughtNpc) {
-            for (const npc of this.npcShrimps) {
-              if (npc.state === 'caught') continue;
-              const ndxy = Math.hypot(npc.mesh.position.x - h.targetX, npc.mesh.position.y - h.targetY);
-              const ndz = Math.abs(npc.mesh.position.z - h.mesh.position.z);
-              if (ndxy < h.radius * 1.15 && ndz < 2.2) {
-                this.catchNpcWithHazard(npc, h);
-                break;
+            const fxCol = h.kind === 'heater_rod' ? 0xfff04d : h.kind === 'chili_oil' ? 0xff471a : 0xffffff;
+            this.spawnRingFX(new THREE.Vector3(h.targetX, h.targetY, 0), fxCol, 4.2, 0.42);
+            if (hit) {
+              if (h.kind === 'salt_bomb') {
+                this.takeDirectDamage(16 + this.stageIdx * 2.0, 'salt_bomb', {
+                  slow: 2.2,
+                  label: '🧂 粗鹽好刺痛!',
+                  fxColor: 0xffffff,
+                });
+              } else if (h.kind === 'chili_oil') {
+                this.takeDirectDamage(18 + this.stageIdx * 2.2, 'chili_oil', {
+                  burn: 3.0,
+                  label: '🌶️ 辣油燙傷!',
+                  fxColor: 0xff471a,
+                });
+              } else if (h.kind === 'heater_rod') {
+                this.takeDirectDamage(17 + this.stageIdx * 2.2, 'heater_rod', {
+                  stun: 0.9,
+                  label: '⚡ 漏電麻痺!',
+                  fxColor: 0xfff04d,
+                });
+              }
+            } else if (dist < h.radius + 1.5) {
+              this.rewardDodge(true, new THREE.Vector3(h.targetX, h.targetY, 0));
+            } else {
+              this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
+            }
+          } else {
+            const dist = Math.hypot(h.targetX - this.pos.x, h.targetY - this.pos.y);
+            if (dist < h.radius * 0.78 + playerR) {
+              this.triggerCapture(i);
+              return;
+            } else if (dist < h.radius + 1.45) {
+              this.rewardDodge(true, new THREE.Vector3(h.targetX, h.targetY, 0));
+            } else {
+              this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
+            }
+
+            // Did the plunging hazard catch another shrimp instead of the player?
+            if (!h.caughtNpc) {
+              for (const npc of this.npcShrimps) {
+                if (npc.state === 'caught') continue;
+                const ndxy = Math.hypot(npc.mesh.position.x - h.targetX, npc.mesh.position.y - h.targetY);
+                const ndz = Math.abs(npc.mesh.position.z - h.mesh.position.z);
+                if (ndxy < h.radius * 1.15 && ndz < 2.2) {
+                  this.catchNpcWithHazard(npc, h);
+                  break;
+                }
               }
             }
           }

@@ -71,7 +71,7 @@ export const SHRIMPS = [
       name: '尾扇噴射',
       icon: '💨',
       cooldown: 7.0,
-      desc: '高速衝刺並無敵 1.2 秒；被抓時立即獲得 +55% 掙脫進度！',
+      desc: '高速衝刺並無敵 1.2 秒；被抓時獲得 +38% 掙脫進度並暫緩拉升！',
     },
     passiveDesc: '體型小巧滑溜，受擊判定縮小 12%。',
   },
@@ -127,7 +127,7 @@ export const SHRIMPS = [
       name: '墨藻煙幕',
       icon: '🌫️',
       cooldown: 8.5,
-      desc: '噴出 3 秒迷霧讓人類瞄準失準並隱身加速；被抓時獲 +60% 掙脫並大幅減緩拉升！',
+      desc: '噴出 3 秒迷霧讓人類瞄準失準並隱身加速；被抓時獲 +42% 掙脫並大幅減緩拉升！',
     },
     passiveDesc: '極限閃避（擦邊躲過）獲得雙倍經驗值與金幣！',
   },
@@ -183,7 +183,7 @@ export const SHRIMPS = [
       name: '百蝦大暴走',
       icon: '🌊',
       cooldown: 10.0,
-      desc: '召喚 8 隻狂暴蝦友撞飛威脅、狂啃 Boss 並磁吸全場道具；被抓時立即集體救援！',
+      desc: '召喚 8 隻狂暴蝦友撞飛威脅、狂啃 Boss 並磁吸全場道具；被抓時獲 +72% 強力救援！',
     },
     passiveDesc: '經驗與金幣獲取 +30%，呼叫同伴冷卻時間 -30%。',
   },
@@ -363,7 +363,7 @@ export const STAGES = [
     duration: 120,
     forwardSpeed: 10.0,
     rewardCoins: 100,
-    hazards: ['scoop_net', 'hand', 'hook'],
+    hazards: ['scoop_net', 'hand', 'hook', 'salt_bomb'],
     spawnInterval: [1.75, 1.18],
     multiSpawnChance: 0.18,
     boss: {
@@ -395,7 +395,7 @@ export const STAGES = [
     duration: 135,
     forwardSpeed: 10.8,
     rewardCoins: 150,
-    hazards: ['scoop_net', 'hand', 'tongs'],
+    hazards: ['scoop_net', 'hand', 'tongs', 'chili_oil', 'crab_ambush'],
     spawnInterval: [1.62, 1.06],
     multiSpawnChance: 0.24,
     boss: {
@@ -427,7 +427,7 @@ export const STAGES = [
     duration: 150,
     forwardSpeed: 11.6,
     rewardCoins: 210,
-    hazards: ['scoop_net', 'hand', 'hook', 'tongs', 'twin_hooks'],
+    hazards: ['scoop_net', 'hand', 'hook', 'tongs', 'twin_hooks', 'heater_rod', 'salt_bomb'],
     spawnInterval: [1.5, 0.96],
     multiSpawnChance: 0.3,
     boss: {
@@ -459,7 +459,7 @@ export const STAGES = [
     duration: 150,
     forwardSpeed: 12.4,
     rewardCoins: 280,
-    hazards: ['scoop_net', 'hand', 'hook', 'twin_hooks', 'ice_cube'],
+    hazards: ['scoop_net', 'hand', 'hook', 'twin_hooks', 'ice_cube', 'crab_ambush', 'soy_cloud'],
     spawnInterval: [1.38, 0.88],
     multiSpawnChance: 0.36,
     boss: {
@@ -491,7 +491,7 @@ export const STAGES = [
     duration: 165,
     forwardSpeed: 13.2,
     rewardCoins: 360,
-    hazards: ['scoop_net', 'tongs', 'chopsticks', 'ice_cube', 'vortex'],
+    hazards: ['scoop_net', 'tongs', 'chopsticks', 'ice_cube', 'vortex', 'salt_bomb', 'heater_rod'],
     spawnInterval: [1.28, 0.8],
     multiSpawnChance: 0.42,
     boss: {
@@ -523,7 +523,7 @@ export const STAGES = [
     duration: 165,
     forwardSpeed: 14.0,
     rewardCoins: 460,
-    hazards: ['hand', 'tongs', 'twin_hooks', 'chopsticks', 'vortex'],
+    hazards: ['hand', 'tongs', 'twin_hooks', 'chopsticks', 'vortex', 'chili_oil', 'salt_bomb', 'crab_ambush'],
     spawnInterval: [1.18, 0.72],
     multiSpawnChance: 0.48,
     boss: {
@@ -555,7 +555,7 @@ export const STAGES = [
     duration: 180,
     forwardSpeed: 14.8,
     rewardCoins: 580,
-    hazards: ['hand', 'tongs', 'chopsticks', 'ice_cube', 'vortex'],
+    hazards: ['hand', 'tongs', 'chopsticks', 'ice_cube', 'vortex', 'soy_cloud', 'heater_rod', 'crab_ambush'],
     spawnInterval: [1.08, 0.65],
     multiSpawnChance: 0.54,
     boss: {
@@ -587,7 +587,7 @@ export const STAGES = [
     duration: 180,
     forwardSpeed: 15.6,
     rewardCoins: 740,
-    hazards: ['scoop_net', 'hand', 'tongs', 'chopsticks', 'ice_cube', 'vortex'],
+    hazards: ['scoop_net', 'hand', 'tongs', 'chopsticks', 'ice_cube', 'vortex', 'chili_oil', 'soy_cloud', 'heater_rod'],
     spawnInterval: [0.98, 0.58],
     multiSpawnChance: 0.6,
     boss: {
@@ -619,7 +619,7 @@ export const STAGES = [
     duration: 195,
     forwardSpeed: 16.4,
     rewardCoins: 960,
-    hazards: ['scoop_net', 'hand', 'twin_hooks', 'tongs', 'chopsticks', 'vortex'],
+    hazards: ['scoop_net', 'hand', 'twin_hooks', 'tongs', 'chopsticks', 'vortex', 'salt_bomb', 'chili_oil', 'crab_ambush', 'soy_cloud'],
     spawnInterval: [0.88, 0.52],
     multiSpawnChance: 0.66,
     boss: {
@@ -651,7 +651,7 @@ export const STAGES = [
     duration: 210,
     forwardSpeed: 17.2,
     rewardCoins: 1300,
-    hazards: ['scoop_net', 'hand', 'twin_hooks', 'tongs', 'chopsticks', 'ice_cube', 'vortex'],
+    hazards: ['scoop_net', 'hand', 'twin_hooks', 'tongs', 'chopsticks', 'ice_cube', 'vortex', 'salt_bomb', 'chili_oil', 'heater_rod', 'soy_cloud', 'crab_ambush'],
     spawnInterval: [0.78, 0.45],
     multiSpawnChance: 0.72,
     boss: {
@@ -762,6 +762,11 @@ export const HAZARD_NAMES = {
   chopsticks: '主廚長竹筷',
   ice_cube: '急凍冰塊',
   vortex: '排水漩渦',
+  salt_bomb: '粗鹽轟炸',
+  chili_oil: '滾燙辣油',
+  heater_rod: '漏電加溫棒',
+  soy_cloud: '醬油醃漬霧',
+  crab_ambush: '暴躁紅蟳',
   boss: 'Boss 終極捕具',
 };
 

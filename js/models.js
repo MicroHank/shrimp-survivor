@@ -540,19 +540,189 @@ export function createHazardMesh(type) {
       rings.push(r);
     }
     group.userData = { kind: 'vortex', rings, radius: 1.45 };
+  } else if (type === 'salt_bomb') {
+    const saltMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffe0b2,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+    });
+    for (let i = 0; i < 6; i++) {
+      const c = new THREE.Mesh(SHARED_GEO.box, saltMat);
+      const s = 0.36 + (i % 3) * 0.14;
+      c.scale.set(s, s, s);
+      const a = (i / 6) * Math.PI * 2;
+      c.position.set(Math.cos(a) * 0.55, (i % 2 - 0.5) * 0.4, Math.sin(a) * 0.45);
+      c.rotation.set(i * 0.6, i * 0.9, i * 0.4);
+      group.add(c);
+    }
+    const core = new THREE.Mesh(SHARED_GEO.box, saltMat);
+    core.scale.setScalar(0.68);
+    core.rotation.set(0.5, 0.7, 0.3);
+    group.add(core);
+    const aura = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0xffb84d, transparent: true, opacity: 0.7 })
+    );
+    aura.scale.set(1.25, 1.25, 0.6);
+    aura.rotation.x = Math.PI * 0.5;
+    group.add(aura);
+    group.userData = { kind: 'salt_bomb', radius: 1.35 };
+  } else if (type === 'chili_oil') {
+    const oilMat = new THREE.MeshStandardMaterial({
+      color: 0xff381c,
+      emissive: 0xb81a00,
+      emissiveIntensity: 0.85,
+      roughness: 0.15,
+      metalness: 0.2,
+      transparent: true,
+      opacity: 0.9,
+    });
+    const glob = new THREE.Mesh(SHARED_GEO.sphere, oilMat);
+    glob.scale.set(0.88, 0.72, 0.88);
+    group.add(glob);
+    const seedMat = new THREE.MeshBasicMaterial({ color: 0xffe566 });
+    for (let i = 0; i < 6; i++) {
+      const s = new THREE.Mesh(SHARED_GEO.lowSphere, seedMat);
+      s.scale.setScalar(0.11);
+      const a = (i / 6) * Math.PI * 2;
+      s.position.set(Math.cos(a) * 0.98, Math.sin(a * 2) * 0.28, Math.sin(a) * 0.72);
+      group.add(s);
+    }
+    const ring = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0xff8800, transparent: true, opacity: 0.75 })
+    );
+    ring.scale.set(1.22, 1.22, 0.5);
+    ring.rotation.x = Math.PI * 0.5;
+    group.add(ring);
+    group.userData = { kind: 'chili_oil', radius: 1.25 };
+  } else if (type === 'heater_rod') {
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xdff8ff,
+      transparent: true,
+      opacity: 0.55,
+      roughness: 0.12,
+      metalness: 0.1,
+    });
+    const tube = new THREE.Mesh(SHARED_GEO.cyl, glassMat);
+    tube.scale.set(0.28, 4.1, 0.28);
+    tube.rotation.z = Math.PI * 0.5;
+    group.add(tube);
+
+    const coilMat = new THREE.MeshStandardMaterial({
+      color: 0xff471a,
+      emissive: 0xff2200,
+      emissiveIntensity: 1.15,
+    });
+    const coil = new THREE.Mesh(SHARED_GEO.cyl, coilMat);
+    coil.scale.set(0.11, 3.2, 0.11);
+    coil.rotation.z = Math.PI * 0.5;
+    group.add(coil);
+
+    const capMat = new THREE.MeshStandardMaterial({ color: 0x1e252e, roughness: 0.7 });
+    [-2.05, 2.05].forEach((cx) => {
+      const cap = new THREE.Mesh(SHARED_GEO.cyl, capMat);
+      cap.scale.set(0.32, 0.42, 0.32);
+      cap.rotation.z = Math.PI * 0.5;
+      cap.position.set(cx, 0, 0);
+      group.add(cap);
+    });
+
+    const zapMat = new THREE.MeshBasicMaterial({ color: 0xfff04d, transparent: true, opacity: 0.85 });
+    [-1.2, 0, 1.2].forEach((zx) => {
+      const zRing = new THREE.Mesh(SHARED_GEO.torus, zapMat);
+      zRing.scale.set(0.55, 0.55, 0.55);
+      zRing.rotation.y = Math.PI * 0.5;
+      zRing.position.set(zx, 0, 0);
+      group.add(zRing);
+    });
+    group.userData = { kind: 'heater_rod', halfW: 2.1, halfH: 0.65, radius: 1.5 };
+  } else if (type === 'soy_cloud') {
+    const soyMat = new THREE.MeshStandardMaterial({
+      color: 0x3b1f0e,
+      emissive: 0x1c0d04,
+      emissiveIntensity: 0.45,
+      transparent: true,
+      opacity: 0.76,
+      roughness: 0.85,
+    });
+    const puffs = [
+      [0, 0, 0, 1.05],
+      [-0.78, 0.28, 0.18, 0.76],
+      [0.82, -0.22, -0.15, 0.82],
+      [-0.3, -0.58, 0.2, 0.72],
+      [0.42, 0.55, -0.12, 0.68],
+    ];
+    puffs.forEach(([px, py, pz, ps]) => {
+      const p = new THREE.Mesh(SHARED_GEO.lowSphere, soyMat);
+      p.scale.setScalar(ps);
+      p.position.set(px, py, pz);
+      group.add(p);
+    });
+    group.userData = { kind: 'soy_cloud', radius: 1.65 };
+  } else if (type === 'crab_ambush') {
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0xe6392e,
+      emissive: 0x4d0d08,
+      emissiveIntensity: 0.35,
+      roughness: 0.38,
+    });
+    const body = new THREE.Mesh(SHARED_GEO.sphere, shellMat);
+    body.scale.set(0.95, 0.52, 0.72);
+    group.add(body);
+
+    [-0.35, 0.35].forEach((ex) => {
+      const stalk = new THREE.Mesh(SHARED_GEO.cyl, shellMat);
+      stalk.scale.set(0.06, 0.32, 0.06);
+      stalk.position.set(ex, 0.48, 0.38);
+      group.add(stalk);
+      const eye = new THREE.Mesh(SHARED_GEO.lowSphere, new THREE.MeshBasicMaterial({ color: 0x111111 }));
+      eye.scale.setScalar(0.11);
+      eye.position.set(ex, 0.64, 0.42);
+      group.add(eye);
+    });
+
+    const pincers = [];
+    [-1, 1].forEach((side) => {
+      const armPivot = new THREE.Group();
+      armPivot.position.set(side * 0.92, 0.12, 0.38);
+      const claw = new THREE.Mesh(SHARED_GEO.sphere, shellMat);
+      claw.scale.set(0.36, 0.28, 0.46);
+      claw.position.set(side * 0.28, 0.14, 0.35);
+      armPivot.add(claw);
+      const tip = new THREE.Mesh(SHARED_GEO.cone, new THREE.MeshStandardMaterial({ color: 0xffd447, roughness: 0.4 }));
+      tip.scale.set(0.12, 0.38, 0.14);
+      tip.rotation.x = Math.PI * 0.45;
+      tip.position.set(side * 0.28, 0.18, 0.8);
+      armPivot.add(tip);
+      group.add(armPivot);
+      pincers.push(armPivot);
+    });
+
+    for (let i = 0; i < 3; i++) {
+      [-1, 1].forEach((side) => {
+        const leg = new THREE.Mesh(SHARED_GEO.cyl, shellMat);
+        leg.scale.set(0.07, 0.72, 0.07);
+        leg.position.set(side * 1.02, -0.18, -0.35 + i * 0.32);
+        leg.rotation.z = side * 1.05;
+        group.add(leg);
+      });
+    }
+    group.userData = { kind: 'crab_ambush', pincers, radius: 1.15 };
   }
 
   return group;
 }
 
-export function createWarningRing(radius = 1.25) {
+export function createWarningRing(radius = 1.25, colorHex = 0xff3b47) {
   const g = new THREE.Group();
   const outer = new THREE.Mesh(
     SHARED_GEO.ring,
     new THREE.MeshBasicMaterial({
-      color: 0xff3b47,
+      color: colorHex,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       side: THREE.DoubleSide,
     })
   );
@@ -562,7 +732,7 @@ export function createWarningRing(radius = 1.25) {
   const inner = new THREE.Mesh(
     new THREE.CircleGeometry(radius * 0.9, 24),
     new THREE.MeshBasicMaterial({
-      color: 0xff5a5a,
+      color: colorHex,
       transparent: true,
       opacity: 0.22,
       side: THREE.DoubleSide,
@@ -573,9 +743,9 @@ export function createWarningRing(radius = 1.25) {
   const beam = new THREE.Mesh(
     SHARED_GEO.cyl,
     new THREE.MeshBasicMaterial({
-      color: 0xff4d5a,
+      color: colorHex,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.15,
     })
   );
   beam.scale.set(radius * 0.65, 6.2, radius * 0.65);

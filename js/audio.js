@@ -892,6 +892,27 @@ class SoundManager {
     this.tone(240, 80, 0.18, 'sawtooth', 0.15);
   }
 
+  playTrapHit(kind) {
+    if (kind === 'heater_rod') {
+      this.tone(920, 180, 0.18, 'square', 0.15);
+      this.tone(680, 140, 0.14, 'sawtooth', 0.11, 0.05);
+      this.noise(0.12, 3400, 'highpass', 0.12);
+    } else if (kind === 'chili_oil' || kind === 'salt_bomb') {
+      this.noise(0.28, 3000, 'highpass', 0.18);
+      this.tone(280, 110, 0.18, 'sawtooth', 0.12);
+    } else if (kind === 'ice_cube') {
+      this.tone(1480, 620, 0.16, 'triangle', 0.13);
+      this.noise(0.14, 4200, 'highpass', 0.1);
+    } else if (kind === 'crab_ambush') {
+      this.tone(540, 210, 0.07, 'square', 0.14, 0);
+      this.tone(480, 170, 0.09, 'square', 0.15, 0.08);
+      this.noise(0.08, 1600, 'bandpass', 0.12);
+    } else {
+      this.noise(0.2, 760, 'lowpass', 0.18);
+      this.tone(190, 85, 0.2, 'triangle', 0.15);
+    }
+  }
+
   playVictory() {
     const notes = [523, 659, 784, 1046, 784, 1046, 1318];
     const times = [0, 0.1, 0.2, 0.32, 0.5, 0.62, 0.78];
