@@ -2338,6 +2338,73 @@ body.chef-mode-active #game-canvas {
 .mp-score-row.is-chef { border-left: 4px solid #ff7e42; }
 .mp-score-row.is-shrimp { border-left: 4px solid #38ffea; }
 
+/* Raise shop modals above P2P lobby modal when unlocking from inside the room */
+#shrimp-modal,
+#cosmetic-modal {
+  z-index: 35;
+}
+
+.mp-loadout-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(6, 26, 42, 0.72);
+  border: 1.5px solid rgba(114, 232, 245, 0.28);
+}
+
+.mp-loadout-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mp-loadout-label {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--accent-aqua);
+}
+
+.mp-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-pick-chip {
+  border: 1.5px solid rgba(114, 232, 245, 0.3);
+  border-radius: 999px;
+  padding: 5px 11px;
+  background: rgba(12, 46, 68, 0.85);
+  color: #eaf8ff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.mp-pick-chip:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-gold);
+}
+
+.mp-pick-chip.active {
+  border-color: #ffe45e;
+  background: linear-gradient(135deg, #ffe866, #ffae33);
+  color: #1c1200;
+  box-shadow: 0 0 12px rgba(255, 212, 71, 0.45);
+}
+
+.mp-pick-chip.locked {
+  opacity: 0.62;
+  border-style: dashed;
+}
+
 @media (max-width: 640px) {
   /* Home menu compact mobile polish */
   .overlay {

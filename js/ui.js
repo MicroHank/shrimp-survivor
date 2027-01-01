@@ -12,6 +12,7 @@ import {
   WASD_PRESET,
   computePlayerStats,
   formatKeyCode,
+  getAccessoryById,
   getMetaUpgradeCost,
   getShrimpById,
 } from './data.js';
@@ -820,6 +821,10 @@ export class GameUI {
           persistSave();
           sound.playClick();
           this.game.setPreview(save.selectedShrimp, save.selectedStage);
+          if (this.net && this.net.isInRoom()) {
+            this.net.updateMyProfile({ accessoryId: acc.id });
+            this.renderMpLoadout();
+          }
           this.renderCosmetics();
           this.refreshMenu();
         });
@@ -834,6 +839,10 @@ export class GameUI {
             persistSave();
             sound.playLevelUp();
             this.game.setPreview(save.selectedShrimp, save.selectedStage);
+            if (this.net && this.net.isInRoom()) {
+              this.net.updateMyProfile({ accessoryId: acc.id });
+              this.renderMpLoadout();
+            }
             this.renderCosmetics();
             this.refreshMenu();
           }
@@ -941,6 +950,10 @@ export class GameUI {
           persistSave();
           sound.playClick();
           this.game.setPreview(s.id, save.selectedStage);
+          if (this.net && this.net.isInRoom()) {
+            this.net.updateMyProfile({ speciesId: s.id });
+            this.renderMpLoadout();
+          }
           this.renderShrimps();
           this.refreshMenu();
         });
@@ -955,6 +968,10 @@ export class GameUI {
             persistSave();
             sound.playLevelUp();
             this.game.setPreview(s.id, save.selectedStage);
+            if (this.net && this.net.isInRoom()) {
+              this.net.updateMyProfile({ speciesId: s.id });
+              this.renderMpLoadout();
+            }
             this.renderShrimps();
             this.refreshMenu();
           }
@@ -1495,6 +1512,63 @@ export class GameUI {
     el.classList.toggle('error', Boolean(isError));
   }
 
+  renderMpLoadout() {
+    const save = getSave();
+    const sBox = $('mp-shrimp-picker');
+    const aBox = $('mp-accessory-picker');
+    if (!sBox || !aBox) return;
+
+    sBox.innerHTML = '';
+    SHRIMPS.forEach((s) => {
+      const unlocked = save.unlockedShrimps.includes(s.id);
+      const active = save.selectedShrimp === s.id;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `mp-pick-chip ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}`;
+      chip.textContent = unlocked ? `${s.icon} ${s.name}` : `🔒 ${s.name}`;
+      chip.title = unlocked ? s.title : `需要 🪙 ${s.cost} 解鎖（點擊前往選擇蝦種）`;
+      chip.addEventListener('click', () => {
+        sound.playClick();
+        if (!unlocked) {
+          this.openModal('shrimp-modal');
+          return;
+        }
+        save.selectedShrimp = s.id;
+        persistSave();
+        this.game.setPreview(s.id, save.selectedStage);
+        if (this.net && this.net.isInRoom()) this.net.updateMyProfile({ speciesId: s.id });
+        this.renderMpLoadout();
+        this.refreshMenu();
+      });
+      sBox.appendChild(chip);
+    });
+
+    aBox.innerHTML = '';
+    ACCESSORIES.forEach((acc) => {
+      const unlocked = save.unlockedAccessories.includes(acc.id);
+      const active = (save.selectedAccessory || 'none') === acc.id;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `mp-pick-chip ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}`;
+      chip.textContent = unlocked ? `${acc.icon} ${acc.name}` : `🔒 ${acc.name}`;
+      chip.title = unlocked ? acc.desc : `需要 🪙 ${acc.cost} 解鎖（點擊前往搞笑造型）`;
+      chip.addEventListener('click', () => {
+        sound.playClick();
+        if (!unlocked) {
+          this.openModal('cosmetic-modal');
+          return;
+        }
+        save.selectedAccessory = acc.id;
+        persistSave();
+        this.game.setPreview(save.selectedShrimp, save.selectedStage);
+        if (this.net && this.net.isInRoom()) this.net.updateMyProfile({ accessoryId: acc.id });
+        this.renderMpLoadout();
+        this.refreshMenu();
+      });
+      aBox.appendChild(chip);
+    });
+  }
+
   renderMpLobby(state) {
     const inRoom = state && (state.mode === 'host' || state.mode === 'client');
     $('mp-entry-view').classList.toggle('hidden', inRoom);
@@ -1512,6 +1586,12 @@ export class GameUI {
     $('mp-role-chef-btn').classList.toggle('active', myRole === 'chef');
     $('mp-role-chef-btn').disabled = myRole !== 'chef' && chefCount >= (state.maxChefs || 2);
 
+    const loadoutBox = $('mp-loadout-box');
+    if (loadoutBox) {
+      loadoutBox.classList.toggle('hidden', myRole === 'chef');
+      if (myRole !== 'chef') this.renderMpLoadout();
+    }
+
     const st = STAGES[state.stageIdx] || STAGES[0];
     $('mp-stage-label').textContent = st.shortName;
     $('mp-stage-prev-btn').disabled = !state.isHost;
@@ -1521,7 +1601,13 @@ export class GameUI {
     listEl.innerHTML = state.players
       .map((p) => {
         const isMe = p.id === state.myId;
-        const badge = p.role === 'chef' ? '🍽️ 客人' : '🦐 活蝦';
+        let badge = '🍽️ 客人';
+        if (p.role !== 'chef') {
+          const sh = getShrimpById(p.speciesId || 'white');
+          const acc = getAccessoryById(p.accessoryId || 'none');
+          const accIcon = acc && acc.id !== 'none' ? ` ${acc.icon}` : '';
+          badge = `${sh.icon} ${sh.name}${accIcon}`;
+        }
         const crown = p.isHost ? '👑 ' : '';
         return `<div class="mp-player-row ${p.role === 'chef' ? 'is-chef' : ''} ${isMe ? 'is-me' : ''}">
           <span>${crown}${p.name}${isMe ? '（你）' : ''}</span>

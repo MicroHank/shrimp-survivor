@@ -7,6 +7,23 @@
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>我是一隻倖存蝦 | 3D 活蝦倖存者</title>
   <meta name="description" content="模擬現撈活蝦逃生的立體 3D Roguelike 倖存者遊戲！選擇不同蝦種、閃避捕撈、掙脫大網、呼叫同伴、擊敗主廚 Boss，解鎖爆笑料理結局！" />
+  <meta name="theme-color" content="#08283c" />
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="apple-touch-icon" href="./assets/og-cover.jpg" />
+
+  <!-- Open Graph / LINE / Discord / Facebook Share Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="我是一隻倖存蝦" />
+  <meta property="og:title" content="我是一隻倖存蝦 | 3D 活蝦逃生 & 連線大亂鬥" />
+  <meta property="og:description" content="如果你是一隻蝦子，能不能逃過想吃流水蝦的客人？10 關闖關、AI 大逃殺、當流水蝦客人，還支援房號 P2P 連線對戰！" />
+  <meta property="og:url" content="https://microhank.github.io/shrimp-survivor/" />
+  <meta property="og:image" content="https://microhank.github.io/shrimp-survivor/assets/og-cover.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="我是一隻倖存蝦 | 3D 活蝦逃生 & 連線大亂鬥" />
+  <meta name="twitter:description" content="10 關闖關、AI 大逃殺、當流水蝦客人，還支援 4 碼房號 P2P 連線對戰！" />
+  <meta name="twitter:image" content="https://microhank.github.io/shrimp-survivor/assets/og-cover.jpg" />
+
   <link rel="stylesheet" href="./css/style.css" />
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
@@ -537,6 +554,17 @@
               <strong>當流水蝦客人（<span id="mp-chef-count">0</span>/2）</strong>
               <small>點擊水面下網抓光活蝦！</small>
             </button>
+          </div>
+
+          <div id="mp-loadout-box" class="mp-loadout-box">
+            <div class="mp-loadout-group">
+              <span class="mp-loadout-label">🦐 切換蝦種</span>
+              <div id="mp-shrimp-picker" class="mp-picker-row"></div>
+            </div>
+            <div class="mp-loadout-group">
+              <span class="mp-loadout-label">👒 搞笑造型</span>
+              <div id="mp-accessory-picker" class="mp-picker-row"></div>
+            </div>
           </div>
 
           <div id="mp-stage-row" class="mp-stage-row">
