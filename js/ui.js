@@ -35,10 +35,19 @@ function formatClock(sec) {
 }
 
 export class GameUI {
-  constructor(game) {
+  constructor(game, net = null) {
     this.game = game;
+    this.net = net;
     this.endingPlayer = new EndingScenePlayer($('ending-canvas'));
     this.listeningKeyId = null;
+
+    // Ensure player has a fun default nickname for P2P rooms
+    const save = getSave();
+    if (!save.playerName) {
+      save.playerName = `夜市蝦王${10 + Math.floor(Math.random() * 89)}`;
+      persistSave();
+    }
+    $('mp-nickname-input').value = save.playerName;
 
     this.applySavedAudio();
     this.renderChefToolbar();
@@ -46,6 +55,15 @@ export class GameUI {
     this.refreshMenu();
     this.syncKeybindBadges();
     this.applyDpadVisibility();
+
+    // Auto-open multiplayer lobby when joining via ?room=XXXX invite link
+    const params = new URLSearchParams(window.location.search);
+    const inviteRoom = params.get('room');
+    if (inviteRoom && /^[A-Za-z0-9]{4}$/.test(inviteRoom.trim())) {
+      $('mp-code-input').value = inviteRoom.trim().toUpperCase();
+      this.openModal('mp-lobby-modal');
+      this.setMpStatus(`已自動填入邀請房號 ${inviteRoom.trim().toUpperCase()}，點擊「加入房間」即可連線！`);
+    }
   }
 
   applySavedAudio() {
@@ -67,7 +85,13 @@ export class GameUI {
   }
 
   applyDpadVisibility() {
-    if (this.game && this.game.runMode === 'chef' && this.game.mode !== 'menu') {
+    if (
+      this.game &&
+      this.game.mode !== 'menu' &&
+      (this.game.runMode === 'chef' ||
+        ((this.game.runMode === 'mp_host' || this.game.runMode === 'mp_client') &&
+          this.game.mpMyRole === 'chef'))
+    ) {
       $('virtual-dpad').classList.add('hidden');
       return;
     }
@@ -138,18 +162,116 @@ export class GameUI {
     $('mode-battle-btn').addEventListener('click', () => setMode('battle'));
     $('mode-chef-btn').addEventListener('click', () => setMode('chef'));
 
-    // Chef Mode direct 3D canvas aiming & throwing
+    // Chef Mode direct 3D canvas aiming & throwing (single-player chef + P2P multiplayer chef)
+    const isChefInteractive = () =>
+      this.game.mode === 'playing' &&
+      (this.game.runMode === 'chef' ||
+        ((this.game.runMode === 'mp_host' || this.game.runMode === 'mp_client') &&
+          this.game.mpMyRole === 'chef'));
     const canvas = $('game-canvas');
     canvas.addEventListener('pointermove', (e) => {
-      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+      if (isChefInteractive()) {
         this.game.handleChefPointerMove(e.clientX, e.clientY);
       }
     });
     canvas.addEventListener('pointerdown', (e) => {
-      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+      if (isChefInteractive()) {
         e.preventDefault();
         sound.unlock();
         this.game.handleChefPointerDown(e.clientX, e.clientY);
+      }
+    });
+
+    // P2P Multiplayer Lobby Controls
+    const getMpProfile = () => {
+      const save = getSave();
+      const nick = $('mp-nickname-input').value.trim().slice(0, 10) || save.playerName || '無名蝦';
+      save.playerName = nick;
+      persistSave();
+      return {
+        name: nick,
+        speciesId: save.selectedShrimp,
+        accessoryId: save.selectedAccessory || 'none',
+      };
+    };
+
+    $('open-mp-btn').addEventListener('click', () => {
+      sound.unlock();
+      sound.playClick();
+      this.openModal('mp-lobby-modal');
+    });
+    $('mp-nickname-input').addEventListener('change', () => {
+      const prof = getMpProfile();
+      if (this.net && this.net.isInRoom()) this.net.updateMyProfile(prof);
+    });
+    $('mp-create-btn').addEventListener('click', () => {
+      if (!this.net) return;
+      sound.unlock();
+      sound.playClick();
+      this.net.createRoom({ ...getMpProfile(), role: 'shrimp' }, getSave().selectedStage);
+    });
+    $('mp-join-btn').addEventListener('click', () => {
+      if (!this.net) return;
+      sound.unlock();
+      sound.playClick();
+      this.net.joinRoom($('mp-code-input').value, { ...getMpProfile(), role: 'shrimp' });
+    });
+    $('mp-code-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('mp-join-btn').click();
+    });
+    $('mp-copy-link-btn').addEventListener('click', () => {
+      if (!this.net || !this.net.roomCode) return;
+      const url = `${window.location.origin}${window.location.pathname}?room=${this.net.roomCode}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(
+          () => this.setMpStatus(`📋 已複製邀請連結！傳給朋友就能直接進房 ${this.net.roomCode}`),
+          () => this.setMpStatus(`請手動複製房號：${this.net.roomCode}`)
+        );
+      } else {
+        this.setMpStatus(`請手動複製連結：${url}`);
+      }
+      sound.playClick();
+    });
+    $('mp-role-shrimp-btn').addEventListener('click', () => {
+      if (!this.net) return;
+      sound.playClick();
+      this.net.setMyRole('shrimp');
+    });
+    $('mp-role-chef-btn').addEventListener('click', () => {
+      if (!this.net) return;
+      sound.playClick();
+      this.net.setMyRole('chef');
+    });
+    $('mp-stage-prev-btn').addEventListener('click', () => {
+      if (!this.net || !this.net.isHost()) return;
+      const idx = (this.net.stageIdx - 1 + STAGES.length) % STAGES.length;
+      sound.playClick();
+      this.net.setStageIdx(idx);
+    });
+    $('mp-stage-next-btn').addEventListener('click', () => {
+      if (!this.net || !this.net.isHost()) return;
+      const idx = (this.net.stageIdx + 1) % STAGES.length;
+      sound.playClick();
+      this.net.setStageIdx(idx);
+    });
+    $('mp-start-btn').addEventListener('click', () => {
+      if (!this.net || !this.net.isHost()) return;
+      sound.unlock();
+      sound.playClick();
+      this.net.startMatch(75);
+    });
+    $('mp-leave-btn').addEventListener('click', () => {
+      if (!this.net) return;
+      sound.playClick();
+      this.net.leaveRoom();
+      this.setMpStatus('已離開房間。');
+    });
+    $('victory-mp-lobby-btn').addEventListener('click', () => {
+      this.closeModal('victory-modal');
+      if (this.net && this.net.isHost()) {
+        this.net.returnAllToLobby();
+      } else {
+        this.returnToMpLobby();
       }
     });
 
@@ -301,7 +423,12 @@ export class GameUI {
       });
 
       // Allow mobile players to wiggle free directly using the bottom-left D-pad when caught
-      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+      const isChefHotkeys =
+        this.game.mode === 'playing' &&
+        (this.game.runMode === 'chef' ||
+          ((this.game.runMode === 'mp_host' || this.game.runMode === 'mp_client') &&
+            this.game.mpMyRole === 'chef'));
+      if (isChefHotkeys) {
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
           const idx = Number(e.code.replace('Digit', '')) - 1;
           if (CHEF_TOOLS[idx]) {
@@ -453,6 +580,8 @@ export class GameUI {
 
     // Global Keyboard
     window.addEventListener('keydown', (e) => {
+      const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea') return;
       if (this.listeningKeyId) {
         e.preventDefault();
         if (e.code === 'Escape') {
@@ -493,7 +622,12 @@ export class GameUI {
         }
       }
 
-      if (this.game.runMode === 'chef' && this.game.mode === 'playing') {
+      const isChefHotkeys =
+        this.game.mode === 'playing' &&
+        (this.game.runMode === 'chef' ||
+          ((this.game.runMode === 'mp_host' || this.game.runMode === 'mp_client') &&
+            this.game.mpMyRole === 'chef'));
+      if (isChefHotkeys) {
         if (['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].includes(e.code)) {
           const idx = Number(e.code.replace('Digit', '')) - 1;
           if (CHEF_TOOLS[idx]) {
@@ -531,6 +665,7 @@ export class GameUI {
     if (id === 'meta-modal') this.renderMeta();
     if (id === 'gallery-modal') this.renderGallery();
     if (id === 'settings-modal') this.renderKeybinds();
+    if (id === 'mp-lobby-modal' && this.net) this.renderMpLobby(this.net.getLobbyState());
     $(id).classList.remove('hidden');
   }
 
@@ -1155,8 +1290,53 @@ export class GameUI {
     isChefWin = false,
     chefCaught = 0,
     chefTotal = 8,
+    isMpResult = false,
+    mpWinner = '',
+    mpMyRole = 'shrimp',
+    mpScoreboard = [],
+    isHost = false,
     stats,
   }) {
+    const sbEl = $('mp-scoreboard');
+    const mpLobbyBtn = $('victory-mp-lobby-btn');
+    if (isMpResult) {
+      const won =
+        (mpWinner === 'chef' && mpMyRole === 'chef') ||
+        ((mpWinner === 'shrimp' || mpWinner === 'shrimp_br') && mpMyRole === 'shrimp');
+      $('victory-title').textContent = won
+        ? '🏆 連線對戰勝利！'
+        : '😂 本局落敗！再揪一場報仇！';
+      $('victory-subtitle').textContent =
+        mpWinner === 'chef'
+          ? '👨‍🍳 流水蝦老闆陣營勝出，魚缸清空大豐收！'
+          : mpWinner === 'shrimp_br'
+            ? '🦐 活蝦大逃殺結束，恭喜最後的倖存蝦！'
+            : `🦐 活蝦陣營撐過時限，共有 ${stats.alive}/${stats.total} 隻成功活下來！`;
+      $('victory-next-btn').classList.add('hidden');
+      $('victory-replay-btn').classList.add('hidden');
+      mpLobbyBtn.classList.remove('hidden');
+      mpLobbyBtn.textContent = isHost ? '🔄 帶大家回房間' : '🔄 回到連線房間';
+
+      sbEl.classList.remove('hidden');
+      sbEl.innerHTML = mpScoreboard
+        .map(
+          (row) => `<div class="mp-score-row is-${row.role}"><span>${row.role === 'chef' ? '👨‍🍳' : '🦐'} ${row.name}</span><span>${row.detail}・${row.score} 分</span></div>`
+        )
+        .join('');
+
+      $('victory-stats').innerHTML = `
+        <div class="stat-chip">對局耗時<strong>${formatClock(stats.time)}</strong></div>
+        <div class="stat-chip">存活活蝦<strong>${stats.alive}/${stats.total}</strong></div>
+        <div class="stat-chip">帶回金幣<strong>+${stats.coins} 🪙</strong></div>
+      `;
+      $('victory-modal').classList.remove('hidden');
+      return;
+    }
+
+    sbEl.classList.add('hidden');
+    mpLobbyBtn.classList.add('hidden');
+    $('victory-replay-btn').classList.remove('hidden');
+
     if (isChefResult) {
       const escaped = Math.max(0, chefTotal - chefCaught);
       $('victory-title').textContent = isChefWin
@@ -1297,5 +1477,106 @@ export class GameUI {
 
   setScreenFx(cls) {
     $('screen-fx').className = cls || '';
+  }
+
+  // --- P2P Multiplayer UI ---
+  setMpStatus(msg, isError = false) {
+    const el = $('mp-status-text');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.toggle('error', Boolean(isError));
+  }
+
+  renderMpLobby(state) {
+    const inRoom = state && (state.mode === 'host' || state.mode === 'client');
+    $('mp-entry-view').classList.toggle('hidden', inRoom);
+    $('mp-room-view').classList.toggle('hidden', !inRoom);
+    if (!inRoom) return;
+
+    $('mp-room-code-display').textContent = state.roomCode || '----';
+    const chefCount = state.players.filter((p) => p.role === 'chef').length;
+    const shrimpCount = state.players.filter((p) => p.role !== 'chef').length;
+    const me = state.players.find((p) => p.id === state.myId);
+    const myRole = me ? me.role : 'shrimp';
+
+    $('mp-chef-count').textContent = chefCount;
+    $('mp-role-shrimp-btn').classList.toggle('active', myRole === 'shrimp');
+    $('mp-role-chef-btn').classList.toggle('active', myRole === 'chef');
+    $('mp-role-chef-btn').disabled = myRole !== 'chef' && chefCount >= (state.maxChefs || 2);
+
+    const st = STAGES[state.stageIdx] || STAGES[0];
+    $('mp-stage-label').textContent = st.shortName;
+    $('mp-stage-prev-btn').disabled = !state.isHost;
+    $('mp-stage-next-btn').disabled = !state.isHost;
+
+    const listEl = $('mp-player-list');
+    listEl.innerHTML = state.players
+      .map((p) => {
+        const isMe = p.id === state.myId;
+        const badge = p.role === 'chef' ? '👨‍🍳 老闆' : '🦐 活蝦';
+        const crown = p.isHost ? '👑 ' : '';
+        return `<div class="mp-player-row ${p.role === 'chef' ? 'is-chef' : ''} ${isMe ? 'is-me' : ''}">
+          <span>${crown}${p.name}${isMe ? '（你）' : ''}</span>
+          <span class="mp-role-pill">${badge}</span>
+        </div>`;
+      })
+      .join('');
+
+    const aiFill = Math.max(0, 8 - shrimpCount);
+    $('mp-fill-hint').textContent =
+      chefCount === 0
+        ? `🤖 無真人老闆，將由智慧主廚 AI 上場＋自動補 ${aiFill} 隻 AI 活蝦！`
+        : `🤖 ${chefCount} 位老闆 vs ${shrimpCount} 位真人活蝦＋自動補 ${aiFill} 隻 AI 活蝦（共 8 隻）`;
+
+    const startBtn = $('mp-start-btn');
+    startBtn.disabled = !state.isHost;
+    startBtn.textContent = state.isHost ? '🚀 開始連線對戰！' : '⏳ 等待房主開始...';
+  }
+
+  startMpMatch({ isHost, stageIdx, players, duration }) {
+    sound.unlock();
+    const myId = this.net ? this.net.myId : '';
+    const me = players.find((p) => p.id === myId);
+    const myRole = me && me.role === 'chef' ? 'chef' : 'shrimp';
+    const isChef = myRole === 'chef';
+
+    $('mp-lobby-modal').classList.add('hidden');
+    $('victory-modal').classList.add('hidden');
+    $('menu-overlay').classList.add('hidden');
+    $('hud-overlay').classList.remove('hidden');
+    $('capture-overlay').classList.add('hidden');
+    $('boss-warning-banner').classList.add('hidden');
+    $('kill-feed').innerHTML = '';
+    $('chef-taunt-banner').classList.add('hidden');
+
+    document.body.classList.toggle('chef-mode-active', isChef);
+    $('action-buttons').classList.toggle('hidden', isChef);
+    $('chef-toolbar').classList.toggle('hidden', !isChef);
+    this.hideTip();
+    this.syncKeybindBadges();
+
+    const sh = getShrimpById(getSave().selectedShrimp);
+    $('skill-orb-icon').textContent = sh.skill.icon;
+    $('skill-orb-name').textContent = sh.skill.name;
+
+    if (isHost) {
+      this.game.startMpHost({ stageIdx, players, duration });
+    } else {
+      this.game.startMpClient({ stageIdx, players, duration });
+    }
+    this.applyDpadVisibility();
+  }
+
+  returnToMpLobby() {
+    this.showMenu();
+    this.openModal('mp-lobby-modal');
+    if (this.net) this.renderMpLobby(this.net.getLobbyState());
+  }
+
+  handleMpDisconnected(msg) {
+    this.showMenu();
+    this.openModal('mp-lobby-modal');
+    this.setMpStatus(msg || '連線已中斷。', true);
+    if (this.net) this.renderMpLobby(this.net.getLobbyState());
   }
 }

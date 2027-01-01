@@ -198,7 +198,15 @@ body.chef-mode-active #game-canvas {
 
 .btn-sm { padding: 10px 16px; font-size: 16px; }
 .btn-xl { padding: 18px 46px; font-size: 26px; border-radius: 24px; letter-spacing: 0.05em; }
+.btn-xl-sub { padding: 18px 28px; font-size: 22px; border-radius: 24px; }
 .btn-block { width: 100%; }
+
+.menu-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
 
 .icon-btn {
   width: 50px;
@@ -1937,4 +1945,256 @@ body.chef-mode-active #game-canvas {
   .chef-tool-name { font-size: 10px; }
   .chef-tool-cost { font-size: 10px; }
   .chef-tool-key { display: none; }
+}
+
+/* P2P Multiplayer Lobby & Scoreboard */
+.mp-lobby-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mp-nick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.mp-input {
+  flex: 1;
+  background: rgba(4, 24, 38, 0.85);
+  border: 1.5px solid var(--border-glass);
+  border-radius: 12px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  padding: 10px 14px;
+  outline: none;
+}
+
+.mp-input:focus, .mp-code-input:focus {
+  border-color: var(--accent-gold);
+}
+
+.mp-entry-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mp-create-btn {
+  padding: 16px;
+  font-size: 20px;
+}
+
+.mp-divider {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.mp-join-row {
+  display: flex;
+  gap: 10px;
+}
+
+.mp-code-input {
+  flex: 1;
+  background: rgba(4, 24, 38, 0.9);
+  border: 2px solid rgba(94, 252, 232, 0.55);
+  border-radius: 14px;
+  color: #ffe866;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 0.28em;
+  text-align: center;
+  text-transform: uppercase;
+  padding: 10px;
+  outline: none;
+}
+
+.mp-room-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mp-room-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(8, 36, 56, 0.8);
+  border: 1.5px solid rgba(255, 212, 71, 0.45);
+  border-radius: 16px;
+  padding: 10px 16px;
+}
+
+.mp-room-code-box {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.mp-room-label {
+  font-size: 14px;
+  color: var(--text-muted);
+  font-weight: 800;
+}
+
+#mp-room-code-display {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 32px;
+  letter-spacing: 0.2em;
+  color: #ffe866;
+}
+
+.mp-role-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.mp-role-btn {
+  border: 2px solid rgba(114, 232, 245, 0.3);
+  border-radius: 16px;
+  padding: 12px 10px;
+  background: rgba(8, 34, 52, 0.82);
+  color: var(--text-main);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.mp-role-btn strong { font-size: 17px; }
+.mp-role-btn small { font-size: 13px; color: var(--text-muted); font-weight: 700; }
+.mp-role-icon { font-size: 28px; }
+
+.mp-role-btn.active {
+  border-color: #ffe45e;
+  background: linear-gradient(145deg, rgba(168, 46, 36, 0.88), rgba(20, 68, 96, 0.92));
+  box-shadow: 0 0 18px rgba(255, 212, 71, 0.38);
+}
+
+.mp-stage-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.mp-stage-label {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--accent-aqua);
+  min-width: 190px;
+  text-align: center;
+}
+
+.mp-player-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.mp-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(6, 26, 42, 0.86);
+  border: 1.5px solid rgba(114, 232, 245, 0.25);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.mp-player-row.is-chef {
+  border-color: rgba(255, 130, 100, 0.7);
+  background: rgba(58, 18, 24, 0.85);
+}
+
+.mp-player-row.is-me {
+  box-shadow: 0 0 0 2px rgba(94, 252, 232, 0.65);
+}
+
+.mp-role-pill {
+  font-size: 13px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(56, 232, 255, 0.18);
+  color: #8bf7ff;
+  white-space: nowrap;
+}
+
+.mp-player-row.is-chef .mp-role-pill {
+  background: rgba(255, 120, 80, 0.26);
+  color: #ffd0aa;
+}
+
+.mp-fill-hint {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #b7ebff;
+}
+
+.mp-room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.mp-status {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: rgba(0, 14, 24, 0.56);
+  border-radius: 12px;
+  padding: 9px 14px;
+  text-align: center;
+}
+
+.mp-status.error {
+  color: #ffb0b8;
+  background: rgba(96, 16, 26, 0.72);
+}
+
+.mp-scoreboard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  text-align: left;
+}
+
+.mp-score-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(8, 30, 46, 0.85);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.mp-score-row.is-chef { border-left: 4px solid #ff7e42; }
+.mp-score-row.is-shrimp { border-left: 4px solid #38ffea; }
+
+@media (max-width: 640px) {
+  .mp-role-grid { grid-template-columns: 1fr; }
+  .btn-xl-sub { padding: 14px 22px; font-size: 18px; }
 }

@@ -147,6 +147,39 @@ export class ShrimpSurvivorGame {
     this.chefReticle.position.set(0, 2.7, 0.08);
     this.scene.add(this.chefReticle);
 
+    // Secondary reticle for a 2nd human chef in P2P multiplayer
+    this.chefReticleAlly = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.12, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x38ffea,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.chefReticleAlly.visible = false;
+    this.chefReticleAlly.position.set(0, 2.7, 0.06);
+    this.scene.add(this.chefReticleAlly);
+
+    // P2P Multiplayer state
+    this.net = null;
+    this.mpMyRole = 'shrimp';
+    this.mpShrimps = [];
+    this.mpChefs = [];
+    this.mpSnapTimer = 0;
+    this.mpInputTimer = 0;
+    this.mpHoverSentAt = 0;
+    this.mpAutoChefTimer = 2.4;
+    this.mpHazardSeq = 0;
+    this.mpColSeq = 0;
+    this.mpLatestSnap = null;
+    this.mpClientMeshes = {
+      shrimps: new Map(),
+      hazards: new Map(),
+      cols: new Map(),
+    };
+
     // State
     this.mode = 'menu'; // menu | playing | paused | levelup | captured | ending | victory
     this.time = 0;
@@ -281,6 +314,10 @@ export class ShrimpSurvivorGame {
     this.decoys = [];
   }
 
+  attachNetwork(net) {
+    this.net = net;
+  }
+
   clearWorld() {
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
@@ -297,6 +334,13 @@ export class ShrimpSurvivorGame {
     this.fxRings = [];
     this.beams = [];
     this.decoys = [];
+    this.mpShrimps = [];
+    this.mpChefs = [];
+    this.mpLatestSnap = null;
+    this.mpClientMeshes.shrimps.clear();
+    this.mpClientMeshes.hazards.clear();
+    this.mpClientMeshes.cols.clear();
+    this.chefReticleAlly.visible = false;
     this.boss = null;
     if (this.cb.onRivalTags) this.cb.onRivalTags([]);
   }
@@ -402,6 +446,7 @@ export class ShrimpSurvivorGame {
   resetPlayerVisuals() {
     this.playerMarkerGroup.visible = false;
     this.chefReticle.visible = false;
+    this.chefReticleAlly.visible = false;
     this.shadowDisc.material.color.setHex(0x000d14);
     this.shadowDisc.material.opacity = 0.48;
     if (this.playerMesh) {
@@ -432,6 +477,13 @@ export class ShrimpSurvivorGame {
     };
     this.chefReticleRing.material.color.setHex(colorMap[tool.id] || 0xff5a4a);
     this.chefReticleRing.scale.setScalar(scaleMap[tool.id] || 1.0);
+
+    if (this.runMode === 'mp_host') {
+      const me = this.getMyMpChef();
+      if (me) me.selectedTool = tool.id;
+    } else if (this.runMode === 'mp_client' && this.mpMyRole === 'chef' && this.net) {
+      this.net.sendToHost({ type: 'chef_tool', toolId: tool.id });
+    }
     this.pushHud();
   }
 
@@ -453,13 +505,43 @@ export class ShrimpSurvivorGame {
   }
 
   handleChefPointerMove(clientX, clientY) {
-    if (this.runMode !== 'chef' || this.mode !== 'playing') return;
+    const isChefActive =
+      this.runMode === 'chef' ||
+      ((this.runMode === 'mp_host' || this.runMode === 'mp_client') && this.mpMyRole === 'chef');
+    if (!isChefActive || this.mode !== 'playing') return;
     const pt = this.screenToTankPlane(clientX, clientY);
     this.chefReticle.position.set(pt.x, pt.y, 0.08);
+    if (this.runMode === 'mp_host') {
+      const me = this.getMyMpChef();
+      if (me) {
+        me.reticleX = pt.x;
+        me.reticleY = pt.y;
+      }
+    } else if (this.runMode === 'mp_client' && this.net) {
+      const now = performance.now();
+      if (now - this.mpHoverSentAt > 60) {
+        this.mpHoverSentAt = now;
+        this.net.sendToHost({ type: 'chef_hover', x: +pt.x.toFixed(2), y: +pt.y.toFixed(2) });
+      }
+    }
   }
 
   handleChefPointerDown(clientX, clientY) {
-    if (this.runMode !== 'chef' || this.mode !== 'playing') return;
+    if (this.mode !== 'playing') return;
+    if (this.runMode === 'mp_host' && this.mpMyRole === 'chef') {
+      const pt = this.screenToTankPlane(clientX, clientY);
+      this.chefReticle.position.set(pt.x, pt.y, 0.08);
+      const me = this.getMyMpChef();
+      if (me) this.executeMpChefClick(me, pt.x, pt.y);
+      return;
+    }
+    if (this.runMode === 'mp_client' && this.mpMyRole === 'chef' && this.net) {
+      const pt = this.screenToTankPlane(clientX, clientY);
+      this.chefReticle.position.set(pt.x, pt.y, 0.08);
+      this.net.sendToHost({ type: 'chef_click', x: +pt.x.toFixed(2), y: +pt.y.toFixed(2) });
+      return;
+    }
+    if (this.runMode !== 'chef') return;
     const pt = this.screenToTankPlane(clientX, clientY);
     this.chefReticle.position.set(pt.x, pt.y, 0.08);
     const clickPos = new THREE.Vector3(pt.x, pt.y, 0);
@@ -600,6 +682,7 @@ export class ShrimpSurvivorGame {
     this.env.setBossMood(false);
     this.env.setEventMood(null);
     this.mode = 'menu';
+    this.runMode = 'campaign';
     this.resetPlayerVisuals();
     this.setPreview(getSave().selectedShrimp, getSave().selectedStage);
     sound.setBgmDuck(false);
@@ -778,6 +861,14 @@ export class ShrimpSurvivorGame {
 
   // --- Active Skill (Bottom-Right Button) ---
   triggerSkill() {
+    if (this.runMode === 'mp_host' && this.mpMyRole === 'shrimp') {
+      if (this.net) this.executeMpShrimpSkill(this.net.myId);
+      return;
+    }
+    if (this.runMode === 'mp_client' && this.mpMyRole === 'shrimp') {
+      if (this.net) this.net.sendToHost({ type: 'input_action', action: 'skill' });
+      return;
+    }
     if ((this.mode !== 'playing' && this.mode !== 'captured') || this.skillCd > 0) return;
     this.skillCd = this.skillCdMax;
     const id = this.shrimp.id;
@@ -1035,6 +1126,14 @@ export class ShrimpSurvivorGame {
   }
 
   handleWiggle(dir) {
+    if (this.runMode === 'mp_host' && this.mpMyRole === 'shrimp') {
+      if (this.net) this.executeMpShrimpWiggle(this.net.myId, dir);
+      return;
+    }
+    if (this.runMode === 'mp_client' && this.mpMyRole === 'shrimp') {
+      if (this.net) this.net.sendToHost({ type: 'input_action', action: dir === 'left' ? 'wiggle_left' : 'wiggle_right' });
+      return;
+    }
     if (this.mode !== 'captured' || !this.captureState) return;
     const isAlternate = this.captureState.lastDir !== dir;
     this.captureState.lastDir = dir;
@@ -1280,7 +1379,9 @@ export class ShrimpSurvivorGame {
         kind === 'soy_cloud' ? 0.78 :
         kind === 'crab_ambush' ? 1.05 :
         1.15;
-      this.hazards.push({
+      const hObj = {
+        hid: ++this.mpHazardSeq,
+        ownerPeerId: null,
         kind,
         mesh,
         ring: null,
@@ -1293,7 +1394,9 @@ export class ShrimpSurvivorGame {
         speed: this.stage.forwardSpeed * spdMult,
         state: 'moving',
         dodged: false,
-      });
+      };
+      this.hazards.push(hObj);
+      return hObj;
     } else {
       const ring = createWarningRing(radius, isDamageBomb ? 0xffaa22 : 0xff3b47);
       ring.position.set(cx, cy, 0);
@@ -1312,7 +1415,9 @@ export class ShrimpSurvivorGame {
       const t = telegraphOverride !== null
         ? telegraphOverride
         : Math.max(0.46, 1.14 - this.stageIdx * 0.068) + dangerSenseBonus;
-      this.hazards.push({
+      const hObj = {
+        hid: ++this.mpHazardSeq,
+        ownerPeerId: null,
         kind,
         mesh,
         ring,
@@ -1326,7 +1431,9 @@ export class ShrimpSurvivorGame {
         maxTimer: t,
         holdTimer: 0.36,
         dodged: false,
-      });
+      };
+      this.hazards.push(hObj);
+      return hObj;
     }
   }
 
@@ -1366,12 +1473,15 @@ export class ShrimpSurvivorGame {
     const y = BOUNDS.minY + 0.35 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.7);
     mesh.position.set(x, y, -32);
     this.worldGroup.add(mesh);
-    this.collectibles.push({
+    const cObj = {
+      cid: ++this.mpColSeq,
       type,
       mesh,
       magnetized: false,
       bobPhase: Math.random() * Math.PI * 2,
-    });
+    };
+    this.collectibles.push(cObj);
+    return cObj;
   }
 
   // --- Main Loop ---
@@ -1486,6 +1596,15 @@ export class ShrimpSurvivorGame {
     // Forward speed & stage clock
     const evWaterMult = this.activeEvent && this.activeEvent.id === 'water_change' ? 1.55 : 1.0;
     const fwdSpeed = this.stage.forwardSpeed * evWaterMult * (this.dashTimer > 0 ? 1.55 : 1.0);
+    if (this.runMode === 'mp_host' && (this.mode === 'playing' || this.mode === 'captured')) {
+      this.updateMpHost(dt);
+      return;
+    }
+    if (this.runMode === 'mp_client' && (this.mode === 'playing' || this.mode === 'captured')) {
+      this.updateMpClient(dt);
+      return;
+    }
+
     if (this.mode === 'playing' && this.runMode === 'chef') {
       this.runTime += dt;
       this.timeLeft = Math.max(0, this.timeLeft - dt);
@@ -2958,6 +3077,1190 @@ export class ShrimpSurvivorGame {
       activeEvent: this.activeEvent ? { title: this.activeEvent.title, desc: this.activeEvent.desc, timeLeft: Math.ceil(this.activeEvent.timeLeft) } : null,
       boss: this.boss ? { name: this.boss.name, hp: this.boss.hp, maxHp: this.boss.maxHp } : null,
       isCaptured: this.mode === 'captured',
+    });
+  }
+
+  // =========================================================================
+  // P2P Multiplayer (Authoritative Host + 25Hz Snapshot Interpolating Client)
+  // =========================================================================
+
+  getMyMpChef() {
+    if (!this.net) return null;
+    return this.mpChefs.find((c) => c.peerId === this.net.myId) || null;
+  }
+
+  getMyMpShrimp() {
+    if (!this.net) return null;
+    return this.mpShrimps.find((s) => s.peerId === this.net.myId) || null;
+  }
+
+  startMpHost({ stageIdx = 0, players = [], duration = 75 }) {
+    this.clearWorld();
+    this.resetRunState();
+    this.stageIdx = Math.max(0, Math.min(STAGES.length - 1, stageIdx));
+    this.stage = getStageByIndex(this.stageIdx);
+    this.runMode = 'mp_host';
+    this.mode = 'playing';
+    this.timeLeft = duration;
+    this.chefRushTriggered = false;
+    this.mpAutoChefTimer = 2.4;
+    this.mpSnapTimer = 0;
+
+    this.env.applyStagePalette(this.stage.palette, this.stageIdx);
+    this.env.setBossMood(false);
+    this.env.setEventMood(null);
+
+    if (this.playerMesh) this.playerMesh.visible = false;
+    this.shadowDisc.visible = false;
+    this.shieldGroup.visible = false;
+
+    const myId = this.net ? this.net.myId : 'host';
+    const chefPlayers = players.filter((p) => p.role === 'chef').slice(0, 2);
+    const shrimpPlayers = players.filter((p) => p.role !== 'chef');
+
+    this.mpChefs = chefPlayers.map((p) => ({
+      peerId: p.id,
+      name: p.name || '老闆',
+      energy: 100,
+      maxEnergy: 100,
+      selectedTool: CHEF_TOOLS[0].id,
+      cds: {},
+      caught: 0,
+      combo: 0,
+      comboTimer: 0,
+      reticleX: 0,
+      reticleY: 2.7,
+    }));
+
+    this.mpMyRole = this.mpChefs.some((c) => c.peerId === myId) ? 'chef' : 'shrimp';
+
+    // Build human shrimps
+    this.mpShrimps = [];
+    shrimpPlayers.forEach((p, idx) => {
+      const sh = getShrimpById(p.speciesId || 'white');
+      const mesh = createShrimpMesh(sh.id, 0.94, p.accessoryId || 'none');
+      const x = -4.2 + ((idx + 0.5) / Math.max(1, Math.max(shrimpPlayers.length, 8))) * 8.4;
+      const y = 1.6 + (idx % 3) * 1.1;
+      mesh.position.set(x, y, 0);
+      this.worldGroup.add(mesh);
+
+      this.mpShrimps.push({
+        id: `mp_${idx}`,
+        peerId: p.id,
+        isHuman: true,
+        name: p.name || sh.name,
+        speciesId: sh.id,
+        accessoryId: p.accessoryId || 'none',
+        personality: 'player',
+        mesh,
+        pos: new THREE.Vector3(x, y, 0),
+        vel: new THREE.Vector2(0, 0),
+        kbX: 0,
+        kbY: 0,
+        input: { ix: 0, iy: 0 },
+        hp: sh.stats.hp + 20,
+        maxHp: sh.stats.hp + 20,
+        speed: sh.stats.speed * 1.04,
+        skillCd: 0,
+        skillCdMax: Math.max(3.5, sh.skill.cooldown),
+        state: 'alive',
+        invulnTimer: 1.5,
+        slowTimer: 0,
+        starTimer: 0,
+        lastOwnerPeerId: null,
+        capture: null,
+        phase: Math.random() * Math.PI * 2,
+      });
+    });
+
+    // Auto-fill AI shrimps up to 8 total shrimps!
+    const needAi = Math.max(0, 8 - this.mpShrimps.length);
+    const pool = [...AI_RIVAL_PROFILES].sort(() => Math.random() - 0.5);
+    for (let i = 0; i < needAi; i++) {
+      const prof = pool[i % pool.length];
+      const sh = getShrimpById(prof.speciesId);
+      const mesh = createShrimpMesh(prof.speciesId, 0.86, prof.accessoryId);
+      const idx = this.mpShrimps.length;
+      const x = -4.6 + (idx / 7) * 9.2;
+      const y = 1.3 + (idx % 3) * 1.2;
+      mesh.position.set(x, y, 0);
+      this.worldGroup.add(mesh);
+
+      this.mpShrimps.push({
+        id: `ai_${i}`,
+        peerId: null,
+        isHuman: false,
+        name: `${prof.name}(AI)`,
+        speciesId: prof.speciesId,
+        accessoryId: prof.accessoryId,
+        personality: prof.personality,
+        mesh,
+        pos: new THREE.Vector3(x, y, 0),
+        vel: new THREE.Vector2(0, 0),
+        kbX: 0,
+        kbY: 0,
+        input: { ix: 0, iy: 0 },
+        hp: sh.stats.hp + 10,
+        maxHp: sh.stats.hp + 10,
+        speed: sh.stats.speed * (0.86 + Math.random() * 0.14),
+        skillCd: 8 + Math.random() * 4,
+        skillCdMax: 10,
+        wanderTimer: 0.6 + Math.random() * 1.4,
+        targetX: x,
+        targetY: y,
+        state: 'alive',
+        invulnTimer: 1.5,
+        slowTimer: 0,
+        starTimer: 0,
+        lastOwnerPeerId: null,
+        capture: null,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    this.chefTotal = this.mpShrimps.length;
+    this.chefReticle.visible = this.mpMyRole === 'chef';
+    this.chefReticleAlly.visible = this.mpMyRole === 'chef' && this.mpChefs.length > 1;
+    this.playerMarkerGroup.visible = this.mpMyRole === 'shrimp';
+    if (this.mpMyRole === 'chef') this.selectChefTool(CHEF_TOOLS[0].id);
+
+    this.healTimer = 10;
+    this.powerupTimer = 14;
+    sound.setBgmDuck(false);
+    sound.setBgmTrack('play', { stageIdx: this.stageIdx, enraged: false });
+    this.cb.onScreenFx('');
+    if (this.cb.onTip) {
+      this.cb.onTip(
+        this.mpMyRole === 'chef'
+          ? `👨‍🍳 連線開張！${this.mpChefs.length} 位老闆 vs ${this.mpShrimps.length} 隻活蝦（${shrimpPlayers.length} 真人＋${needAi} AI），點擊水面抓光牠們！`
+          : `🦐 連線逃生！對抗 ${this.mpChefs.length > 0 ? `${this.mpChefs.length} 位真人老闆` : 'AI 智慧主廚'}，活到時間歸零就贏！`,
+        6200
+      );
+    }
+    this.pushMpHud();
+  }
+
+  startMpClient({ stageIdx = 0, players = [], duration = 75 }) {
+    this.clearWorld();
+    this.resetRunState();
+    this.stageIdx = Math.max(0, Math.min(STAGES.length - 1, stageIdx));
+    this.stage = getStageByIndex(this.stageIdx);
+    this.runMode = 'mp_client';
+    this.mode = 'playing';
+    this.timeLeft = duration;
+    this.mpLatestSnap = null;
+    this.mpInputTimer = 0;
+
+    this.env.applyStagePalette(this.stage.palette, this.stageIdx);
+    this.env.setBossMood(false);
+    this.env.setEventMood(null);
+
+    if (this.playerMesh) this.playerMesh.visible = false;
+    this.shadowDisc.visible = false;
+    this.shieldGroup.visible = false;
+
+    const myId = this.net ? this.net.myId : '';
+    const me = players.find((p) => p.id === myId);
+    this.mpMyRole = me && me.role === 'chef' ? 'chef' : 'shrimp';
+    this.chefReticle.visible = this.mpMyRole === 'chef';
+    this.chefReticleAlly.visible = false;
+    this.playerMarkerGroup.visible = this.mpMyRole === 'shrimp';
+    if (this.mpMyRole === 'chef') this.selectChefTool(CHEF_TOOLS[0].id);
+
+    sound.setBgmDuck(false);
+    sound.setBgmTrack('play', { stageIdx: this.stageIdx, enraged: false });
+    this.cb.onScreenFx('');
+    if (this.cb.onTip) {
+      this.cb.onTip(
+        this.mpMyRole === 'chef'
+          ? '👨‍🍳 已連線當老闆！點擊水面下網抓蝦，數字鍵 1~5 切換工具！'
+          : '🦐 已連線當活蝦！方向鍵逃跑，被抓時連按左右或按技能掙脫！',
+        6200
+      );
+    }
+  }
+
+  handleMpClientMsg(peerId, msg) {
+    if (this.runMode !== 'mp_host') return;
+    if (msg.type === 'input') {
+      const s = this.mpShrimps.find((x) => x.peerId === peerId);
+      if (s) {
+        s.input.ix = THREE.MathUtils.clamp(Number(msg.ix) || 0, -1, 1);
+        s.input.iy = THREE.MathUtils.clamp(Number(msg.iy) || 0, -1, 1);
+      }
+      return;
+    }
+    if (msg.type === 'input_action') {
+      if (msg.action === 'skill') this.executeMpShrimpSkill(peerId);
+      else if (msg.action === 'wiggle_left') this.executeMpShrimpWiggle(peerId, 'left');
+      else if (msg.action === 'wiggle_right') this.executeMpShrimpWiggle(peerId, 'right');
+      return;
+    }
+    if (msg.type === 'chef_tool') {
+      const c = this.mpChefs.find((x) => x.peerId === peerId);
+      if (c && CHEF_TOOLS.some((t) => t.id === msg.toolId)) c.selectedTool = msg.toolId;
+      return;
+    }
+    if (msg.type === 'chef_hover') {
+      const c = this.mpChefs.find((x) => x.peerId === peerId);
+      if (c) {
+        c.reticleX = THREE.MathUtils.clamp(Number(msg.x) || 0, BOUNDS.minX, BOUNDS.maxX);
+        c.reticleY = THREE.MathUtils.clamp(Number(msg.y) || 2.7, BOUNDS.minY, BOUNDS.maxY);
+      }
+      return;
+    }
+    if (msg.type === 'chef_click') {
+      const c = this.mpChefs.find((x) => x.peerId === peerId);
+      if (c) {
+        const x = THREE.MathUtils.clamp(Number(msg.x) || 0, BOUNDS.minX + 0.25, BOUNDS.maxX - 0.25);
+        const y = THREE.MathUtils.clamp(Number(msg.y) || 2.7, BOUNDS.minY + 0.15, BOUNDS.maxY - 0.15);
+        this.executeMpChefClick(c, x, y);
+      }
+    }
+  }
+
+  handleMpPeerLeft(peerId) {
+    if (this.runMode !== 'mp_host') return;
+    const s = this.mpShrimps.find((x) => x.peerId === peerId);
+    if (s) {
+      s.isHuman = false;
+      s.peerId = null;
+      if (!s.name.includes('(AI)')) s.name += '(AI)';
+    }
+    const ci = this.mpChefs.findIndex((c) => c.peerId === peerId);
+    if (ci >= 0) this.mpChefs.splice(ci, 1);
+  }
+
+  emitMpEvent(ev) {
+    this.applyMpEvent(ev);
+    if (this.runMode === 'mp_host' && this.net) {
+      this.net.broadcast({ type: 'event', ev });
+    }
+  }
+
+  applyMpEvent(ev) {
+    if (!ev) return;
+    if (ev.kind === 'ring') {
+      this.spawnRingFX(new THREE.Vector3(ev.x, ev.y, 0), ev.color || 0xffe45e, ev.scale || 3.4, 0.36);
+    } else if (ev.kind === 'float') {
+      this.floatText(new THREE.Vector3(ev.x, ev.y, 0), ev.text, ev.cls || 'npc');
+    } else if (ev.kind === 'killfeed' && this.cb.onKillFeed) {
+      this.cb.onKillFeed(ev.text, Boolean(ev.sabotage));
+    } else if (ev.kind === 'taunt' && this.cb.onChefTaunt) {
+      this.cb.onChefTaunt(ev.text);
+    } else if (ev.kind === 'sfx') {
+      if (ev.name === 'capture') sound.playCaptureSnap();
+      else if (ev.name === 'wiggle') sound.playWiggle();
+      else if (ev.name === 'coin') sound.playCoin();
+      else if (ev.name === 'escape') sound.playEscapeSuccess();
+      else if (ev.name === 'skill') sound.playSkill(ev.speciesId || 'white');
+      else if (ev.name === 'ping') sound.playDangerPing();
+    } else if (ev.kind === 'rush') {
+      this.env.setBossMood(true);
+      sound.setBgmTrack('boss', { stageIdx: this.stageIdx, enraged: true });
+    }
+  }
+
+  executeMpChefClick(chef, x, y) {
+    if (!chef || this.mode !== 'playing') return;
+    chef.reticleX = x;
+    chef.reticleY = y;
+
+    // Priority: yank a captured shrimp upward for free!
+    for (const s of this.mpShrimps) {
+      if (s.state === 'captured' && s.capture) {
+        if (Math.hypot(s.pos.x - x, s.pos.y - y) < 1.65) {
+          s.capture.hoistProgress = Math.min(100, s.capture.hoistProgress + 18);
+          this.emitMpEvent({ kind: 'sfx', name: 'wiggle' });
+          this.emitMpEvent({ kind: 'ring', x: s.pos.x, y: s.pos.y, color: 0xffe45e, scale: 2.8 });
+          this.emitMpEvent({ kind: 'float', x: s.pos.x, y: s.pos.y, text: '⬆️ 猛拉!', cls: 'boss' });
+          return;
+        }
+      }
+    }
+
+    const tool = CHEF_TOOLS.find((t) => t.id === chef.selectedTool) || CHEF_TOOLS[0];
+    const cd = chef.cds[tool.id] || 0;
+    if (cd > 0.05 || chef.energy < tool.cost) {
+      if (this.net && chef.peerId === this.net.myId) {
+        this.floatText(new THREE.Vector3(x, y, 0), cd > 0.05 ? `⏳ 冷卻中 ${cd.toFixed(1)}s` : '🔥 能量不足', 'damage');
+      }
+      return;
+    }
+
+    chef.energy = Math.max(0, chef.energy - tool.cost);
+    chef.cds[tool.id] = tool.cd;
+    this.emitMpEvent({ kind: 'sfx', name: 'ping' });
+
+    if (tool.id === 'crab_sweep') {
+      const h1 = this.spawnHazardAt('sweeping_net', x, y, tool.telegraph);
+      const h2 = this.spawnHazardAt('crab_ambush', x - 1.7, y, tool.telegraph);
+      const h3 = this.spawnHazardAt('crab_ambush', x + 1.7, y, tool.telegraph);
+      if (h1) h1.ownerPeerId = chef.peerId;
+      if (h2) h2.ownerPeerId = chef.peerId;
+      if (h3) h3.ownerPeerId = chef.peerId;
+      this.emitMpEvent({ kind: 'ring', x, y, color: 0xff3b9a, scale: 5.0 });
+    } else {
+      const h = this.spawnHazardAt(tool.kind, x, y, tool.telegraph);
+      if (h) h.ownerPeerId = chef.peerId;
+    }
+  }
+
+  executeMpShrimpSkill(peerId) {
+    const s = this.mpShrimps.find((x) => x.peerId === peerId);
+    if (!s || s.state === 'eliminated' || s.skillCd > 0) return;
+    s.skillCd = s.skillCdMax;
+    s.invulnTimer = Math.max(s.invulnTimer, 1.35);
+    s.starTimer = Math.max(s.starTimer, 0.9);
+    this.emitMpEvent({ kind: 'sfx', name: 'skill', speciesId: s.speciesId });
+    this.emitMpEvent({ kind: 'ring', x: s.pos.x, y: s.pos.y, color: 0x5efce8, scale: 4.5 });
+    this.emitMpEvent({ kind: 'float', x: s.pos.x, y: s.pos.y, text: '💨 技能爆發!', cls: 'dodge' });
+
+    // Knock nearby shrimps away for hilarious sabotage!
+    for (const o of this.mpShrimps) {
+      if (o === s || o.state !== 'alive') continue;
+      const dx = o.pos.x - s.pos.x;
+      const dy = o.pos.y - s.pos.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 4.2 && d > 0.01) {
+        o.kbX += (dx / d) * 11;
+        o.kbY += (dy / d) * 8;
+      }
+    }
+
+    if (s.state === 'captured' && s.capture) {
+      s.capture.escapeProgress = Math.min(100, s.capture.escapeProgress + 48);
+    }
+  }
+
+  executeMpShrimpWiggle(peerId, dir) {
+    const s = this.mpShrimps.find((x) => x.peerId === peerId);
+    if (!s || s.state !== 'captured' || !s.capture) return;
+    const alt = s.capture.lastDir !== dir;
+    s.capture.lastDir = dir;
+    s.capture.escapeProgress = Math.min(100, s.capture.escapeProgress + (alt ? 16 : 5));
+    s.pos.x = THREE.MathUtils.clamp(s.pos.x + (dir === 'left' ? -0.14 : 0.14), BOUNDS.minX, BOUNDS.maxX);
+    this.emitMpEvent({ kind: 'sfx', name: 'wiggle' });
+  }
+
+  damageMpShrimp(s, dmg, causeKind, ownerPeerId = null) {
+    if (s.state === 'eliminated' || s.starTimer > 0) return;
+    s.hp = Math.max(0, s.hp - Math.round(dmg));
+    s.invulnTimer = Math.max(s.invulnTimer, 0.5);
+    if (ownerPeerId) s.lastOwnerPeerId = ownerPeerId;
+    this.emitMpEvent({ kind: 'float', x: s.pos.x, y: s.pos.y, text: `-${Math.round(dmg)}`, cls: 'damage' });
+    if (s.hp <= 0) {
+      this.eliminateMpShrimp(s, causeKind, ownerPeerId || s.lastOwnerPeerId);
+    }
+  }
+
+  captureMpShrimp(s, hazard) {
+    if (s.state !== 'alive') return;
+    s.state = 'captured';
+    s.lastOwnerPeerId = hazard.ownerPeerId || s.lastOwnerPeerId;
+    s.capture = {
+      toolKind: hazard.kind,
+      hoistProgress: 0,
+      escapeProgress: 0,
+      lastDir: null,
+      wiggleTimer: 0.28 + Math.random() * 0.22,
+      hoistSpeed: 22 + this.stageIdx * 1.2,
+      startPos: s.pos.clone(),
+    };
+    this.emitMpEvent({ kind: 'sfx', name: 'capture' });
+    this.emitMpEvent({ kind: 'float', x: s.pos.x, y: s.pos.y, text: '救命!!', cls: 'npc' });
+  }
+
+  eliminateMpShrimp(s, causeKind, ownerPeerId = null) {
+    if (s.state === 'eliminated') return;
+    s.state = 'eliminated';
+    this.worldGroup.remove(s.mesh);
+    this.env.spawnSurfaceRipple(s.pos.x, s.pos.z, 0xffc8a8);
+
+    const chef = this.mpChefs.find((c) => c.peerId === ownerPeerId);
+    if (chef) {
+      chef.caught += 1;
+      chef.combo += 1;
+      chef.comboTimer = 9;
+      chef.energy = Math.min(chef.maxEnergy, chef.energy + 15);
+    }
+
+    const aliveCount = this.mpShrimps.filter((x) => x.state !== 'eliminated').length;
+    const dish = ENDINGS[Math.floor(Math.random() * ENDINGS.length)];
+    const killerLabel = chef ? `【${chef.name}】` : '智慧主廚';
+    this.emitMpEvent({
+      kind: 'killfeed',
+      text: `🍽️ ${killerLabel} 把【${s.name}】做成「${dish.title}」！（剩 ${aliveCount} 隻）`,
+      sabotage: Boolean(chef),
+    });
+    this.emitMpEvent({ kind: 'sfx', name: 'coin' });
+
+    if (this.mpChefs.length > 0 && aliveCount === 0) {
+      this.finishMpMatch('chef');
+    } else if (this.mpChefs.length === 0 && aliveCount <= 1) {
+      this.finishMpMatch('shrimp_br');
+    }
+  }
+
+  updateMpHost(dt) {
+    this.runTime += dt;
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    this.env.update(dt, this.time, 5.4);
+
+    if (!this.chefRushTriggered && this.timeLeft <= 20) {
+      this.chefRushTriggered = true;
+      this.emitMpEvent({ kind: 'rush' });
+      this.emitMpEvent({ kind: 'taunt', text: '🔥 最後 20 秒！尖峰時刻，老闆灶火回復加速！' });
+    }
+
+    const regen = this.chefRushTriggered ? 34 : 24;
+    for (const c of this.mpChefs) {
+      c.energy = Math.min(c.maxEnergy, c.energy + regen * dt);
+      for (const k of Object.keys(c.cds)) c.cds[k] = Math.max(0, c.cds[k] - dt);
+      if (c.comboTimer > 0) {
+        c.comboTimer -= dt;
+        if (c.comboTimer <= 0) c.combo = 0;
+      }
+    }
+
+    // If 0 human chefs joined, run automatic AI chef so shrimps still have a thrilling match!
+    if (this.mpChefs.length === 0) {
+      this.mpAutoChefTimer -= dt;
+      if (this.mpAutoChefTimer <= 0) {
+        this.mpAutoChefTimer = this.chefRushTriggered ? 1.8 : 2.6;
+        const alive = this.mpShrimps.filter((s) => s.state === 'alive');
+        if (alive.length > 0) {
+          const t = alive[Math.floor(Math.random() * alive.length)];
+          const kind = ['scoop_net', 'tongs', 'chili_oil', 'heater_rod'][Math.floor(Math.random() * 4)];
+          this.spawnHazardAt(kind, t.pos.x + t.vel.x * 0.45, t.pos.y + t.vel.y * 0.45, 0.72);
+        }
+      }
+    }
+
+    // Drop bait powerups
+    this.healTimer -= dt;
+    if (this.healTimer <= 0) {
+      this.healTimer = 10;
+      this.spawnCollectible('heal');
+    }
+    this.powerupTimer -= dt;
+    if (this.powerupTimer <= 0) {
+      this.powerupTimer = 14;
+      this.spawnCollectible('power_star');
+    }
+
+    // Update hazards against mpShrimps
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      if (h.isOncoming) {
+        h.mesh.position.z += h.speed * dt;
+        if (h.kind === 'crab_ambush') {
+          h.mesh.position.x = THREE.MathUtils.clamp(
+            h.baseX + Math.sin(this.time * 3.2 + h.phase) * 2.1,
+            BOUNDS.minX + 0.4,
+            BOUNDS.maxX - 0.4
+          );
+          h.targetX = h.mesh.position.x;
+        }
+        for (const s of this.mpShrimps) {
+          if (s.state !== 'alive' || s.invulnTimer > 0) continue;
+          if (Math.abs(h.mesh.position.z - s.pos.z) < 1.15) {
+            if (Math.hypot(h.mesh.position.x - s.pos.x, h.mesh.position.y - s.pos.y) < h.radius * 0.8 + 0.55) {
+              if (h.kind === 'sweeping_net') {
+                this.captureMpShrimp(s, h);
+              } else if (!h.hitRivals || !h.hitRivals.has(s.id)) {
+                if (!h.hitRivals) h.hitRivals = new Set();
+                h.hitRivals.add(s.id);
+                this.damageMpShrimp(s, h.kind === 'crab_ambush' ? 36 : 24, h.kind, h.ownerPeerId);
+              }
+            }
+          }
+        }
+        if (h.mesh.position.z > 8.5) this.destroyHazard(i, false);
+      } else if (h.state === 'telegraph') {
+        h.timer -= dt;
+        if (h.ring) {
+          const pct = Math.max(0, 1 - h.timer / Math.max(0.01, h.maxTimer));
+          h.ring.scale.setScalar((1 + Math.sin(this.time * 22) * 0.08) * (1.25 - pct * 0.25));
+        }
+        if (h.timer <= 0) h.state = 'plunge';
+      } else if (h.state === 'plunge') {
+        h.mesh.position.y = Math.max(h.targetY, h.mesh.position.y - 36 * dt);
+        if (h.mesh.position.y <= h.targetY + 0.08) {
+          h.state = 'strike';
+          if (h.isDamageBomb) {
+            const col = h.kind === 'heater_rod' ? 0xfff04d : 0xff471a;
+            this.emitMpEvent({ kind: 'ring', x: h.targetX, y: h.targetY, color: col, scale: 4.0 });
+            for (const s of this.mpShrimps) {
+              if (s.state !== 'alive' || s.invulnTimer > 0) continue;
+              const adx = Math.abs(s.pos.x - h.targetX);
+              const ady = Math.abs(s.pos.y - h.targetY);
+              const hit = h.kind === 'heater_rod' ? (adx < 2.25 && ady < 0.85) : (Math.hypot(adx, ady) < h.radius * 0.92 + 0.5);
+              if (hit) {
+                this.damageMpShrimp(s, h.kind === 'chili_oil' ? 42 : 32, h.kind, h.ownerPeerId);
+                s.slowTimer = Math.max(s.slowTimer, h.kind === 'heater_rod' ? 3.0 : 2.0);
+              }
+            }
+          } else {
+            let cnt = 0;
+            const maxCatch = h.kind === 'scoop_net' ? 2 : 1;
+            for (const s of this.mpShrimps) {
+              if (s.state !== 'alive' || s.invulnTimer > 0) continue;
+              if (Math.hypot(s.pos.x - h.targetX, s.pos.y - h.targetY) < h.radius * 0.88 + 0.55) {
+                this.captureMpShrimp(s, h);
+                cnt += 1;
+                if (cnt >= maxCatch) break;
+              }
+            }
+          }
+        }
+      } else if (h.state === 'strike') {
+        h.holdTimer -= dt;
+        if (h.holdTimer <= 0) h.state = 'retreat';
+      } else if (h.state === 'retreat') {
+        h.mesh.position.y += 14 * dt;
+        if (h.mesh.position.y > 10.5) this.destroyHazard(i, false);
+      }
+    }
+
+    // Update collectibles
+    for (let i = this.collectibles.length - 1; i >= 0; i--) {
+      const c = this.collectibles[i];
+      c.mesh.rotation.y += dt * 3;
+      c.mesh.position.z += 9.5 * dt;
+      if (c.mesh.position.z > 8.5) {
+        this.worldGroup.remove(c.mesh);
+        this.collectibles.splice(i, 1);
+      }
+    }
+
+    // Update host's own shrimp input
+    if (this.mpMyRole === 'shrimp') {
+      const me = this.getMyMpShrimp();
+      if (me) {
+        let ix = 0;
+        let iy = 0;
+        if (this.isDirPressed('left')) ix -= 1;
+        if (this.isDirPressed('right')) ix += 1;
+        if (this.isDirPressed('up')) iy += 1;
+        if (this.isDirPressed('down')) iy -= 1;
+        const m = Math.hypot(ix, iy);
+        me.input.ix = m > 0 ? ix / m : 0;
+        me.input.iy = m > 0 ? iy / m : 0;
+      }
+    }
+
+    // Update all mpShrimps (human + AI)
+    for (const s of this.mpShrimps) {
+      if (s.state === 'eliminated') continue;
+      s.invulnTimer = Math.max(0, s.invulnTimer - dt);
+      s.slowTimer = Math.max(0, s.slowTimer - dt);
+      s.starTimer = Math.max(0, s.starTimer - dt);
+      s.skillCd = Math.max(0, s.skillCd - dt);
+
+      if (s.state === 'captured' && s.capture) {
+        const cap = s.capture;
+        cap.hoistProgress += cap.hoistSpeed * dt;
+        if (!s.isHuman) {
+          cap.wiggleTimer -= dt;
+          if (cap.wiggleTimer <= 0) {
+            cap.wiggleTimer = 0.28 + Math.random() * 0.22;
+            cap.escapeProgress += 11 + Math.random() * 8;
+          }
+        }
+        s.pos.y = THREE.MathUtils.lerp(cap.startPos.y, 6.1, cap.hoistProgress / 100);
+        s.mesh.position.set(s.pos.x + Math.sin(this.time * 26) * 0.12, s.pos.y, 0);
+        s.mesh.rotation.z = Math.sin(this.time * 26) * 0.5;
+        animateShrimp(s.mesh, this.time + s.phase, 2.3, 1);
+
+        if (cap.escapeProgress >= 100) {
+          s.state = 'alive';
+          s.capture = null;
+          s.invulnTimer = 1.6;
+          s.pos.y = Math.min(s.pos.y, 3.8);
+          this.emitMpEvent({ kind: 'sfx', name: 'escape' });
+          this.emitMpEvent({ kind: 'float', x: s.pos.x, y: s.pos.y, text: '掙脫成功!', cls: 'escape' });
+        } else if (cap.hoistProgress >= 100) {
+          this.eliminateMpShrimp(s, cap.toolKind, s.lastOwnerPeerId);
+        }
+        continue;
+      }
+
+      const spd = s.speed * (s.slowTimer > 0 ? 0.52 : 1) * (s.starTimer > 0 ? 1.38 : 1);
+      if (s.isHuman) {
+        s.vel.x = THREE.MathUtils.lerp(s.vel.x, s.input.ix * spd, Math.min(1, dt * 12));
+        s.vel.y = THREE.MathUtils.lerp(s.vel.y, s.input.iy * spd, Math.min(1, dt * 12));
+      } else {
+        s.wanderTimer -= dt;
+        let gx = s.targetX;
+        let gy = s.targetY;
+        let urgent = false;
+        for (const h of this.hazards) {
+          if (h.state === 'telegraph' || h.state === 'plunge') {
+            const dx = s.pos.x - h.targetX;
+            const dy = s.pos.y - h.targetY;
+            if (Math.hypot(dx, dy) < h.radius + 1.55) {
+              urgent = true;
+              const a = Math.atan2(dy || 0.2, dx || 0.2);
+              gx = THREE.MathUtils.clamp(s.pos.x + Math.cos(a) * 3, BOUNDS.minX, BOUNDS.maxX);
+              gy = THREE.MathUtils.clamp(s.pos.y + Math.sin(a) * 2.2, BOUNDS.minY, BOUNDS.maxY);
+              break;
+            }
+          }
+        }
+        if (!urgent && s.wanderTimer <= 0) {
+          s.wanderTimer = 1.0 + Math.random() * 1.8;
+          s.targetX = BOUNDS.minX + 0.6 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.2);
+          s.targetY = BOUNDS.minY + 0.35 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.7);
+        }
+        const dx = gx - s.pos.x;
+        const dy = gy - s.pos.y;
+        const d = Math.hypot(dx, dy) || 1;
+        s.vel.x = THREE.MathUtils.lerp(s.vel.x, (dx / d) * spd, dt * 6);
+        s.vel.y = THREE.MathUtils.lerp(s.vel.y, (dy / d) * spd, dt * 6);
+      }
+
+      s.pos.x = THREE.MathUtils.clamp(s.pos.x + (s.vel.x + s.kbX) * dt, BOUNDS.minX, BOUNDS.maxX);
+      s.pos.y = THREE.MathUtils.clamp(s.pos.y + (s.vel.y + s.kbY) * dt, BOUNDS.minY, BOUNDS.maxY);
+      s.kbX *= Math.max(0, 1 - dt * 5.2);
+      s.kbY *= Math.max(0, 1 - dt * 5.2);
+
+      // Collect bait
+      for (let ci = this.collectibles.length - 1; ci >= 0; ci--) {
+        const col = this.collectibles[ci];
+        if (col.mesh.position.distanceTo(s.pos) < 1.05) {
+          if (col.type === 'heal') s.hp = Math.min(s.maxHp, s.hp + 28);
+          else if (col.type === 'power_star') s.starTimer = 3.8;
+          this.worldGroup.remove(col.mesh);
+          this.collectibles.splice(ci, 1);
+        }
+      }
+
+      s.mesh.position.copy(s.pos);
+      s.mesh.rotation.z = THREE.MathUtils.lerp(s.mesh.rotation.z, -s.vel.x * 0.06, dt * 8);
+      s.mesh.rotation.y = THREE.MathUtils.lerp(s.mesh.rotation.y, -s.vel.x * 0.05, dt * 8);
+      s.mesh.visible = !(s.invulnTimer > 0 && Math.floor(this.time * 16) % 2 === 0);
+      animateShrimp(s.mesh, this.time + s.phase, s.starTimer > 0 ? 2.0 : 1.15, 0);
+    }
+
+    // Shrimp-vs-shrimp bumping
+    for (let i = 0; i < this.mpShrimps.length; i++) {
+      const a = this.mpShrimps[i];
+      if (a.state !== 'alive') continue;
+      for (let j = i + 1; j < this.mpShrimps.length; j++) {
+        const b = this.mpShrimps[j];
+        if (b.state !== 'alive') continue;
+        const dx = b.pos.x - a.pos.x;
+        const dy = b.pos.y - a.pos.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 1.15 && d > 0.01) {
+          const nx = dx / d;
+          const ny = dy / d;
+          a.kbX -= nx * 3.8;
+          a.kbY -= ny * 2.8;
+          b.kbX += nx * 3.8;
+          b.kbY += ny * 2.8;
+        }
+      }
+    }
+
+    if (this.timeLeft <= 0) {
+      this.finishMpMatch(this.mpChefs.length > 0 ? 'shrimp' : 'shrimp_br');
+      return;
+    }
+
+    this.updateEffects(dt);
+    this.updateMpCameraAndMarkers();
+
+    // Broadcast 25Hz state snapshot to all clients
+    this.mpSnapTimer -= dt;
+    if (this.mpSnapTimer <= 0 && this.net) {
+      this.mpSnapTimer = 0.04;
+      this.broadcastMpSnapshot();
+    }
+
+    this.pushMpTags();
+    this.pushMpHud();
+  }
+
+  broadcastMpSnapshot() {
+    if (!this.net) return;
+    const snap = {
+      type: 'snap',
+      t: +this.timeLeft.toFixed(1),
+      rt: +this.runTime.toFixed(1),
+      rush: this.chefRushTriggered,
+      shrimps: this.mpShrimps.map((s) => ({
+        id: s.id,
+        p: s.peerId,
+        n: s.name,
+        sp: s.speciesId,
+        ac: s.accessoryId,
+        x: +s.pos.x.toFixed(2),
+        y: +s.pos.y.toFixed(2),
+        vx: +s.vel.x.toFixed(1),
+        hp: Math.round(s.hp),
+        mhp: Math.round(s.maxHp),
+        st: s.state,
+        cd: +s.skillCd.toFixed(1),
+        cdm: +s.skillCdMax.toFixed(1),
+        star: s.starTimer > 0 ? 1 : 0,
+        esc: s.capture ? Math.round(s.capture.escapeProgress) : 0,
+        hst: s.capture ? Math.round(s.capture.hoistProgress) : 0,
+        tk: s.capture ? s.capture.toolKind : '',
+      })),
+      chefs: this.mpChefs.map((c) => ({
+        p: c.peerId,
+        n: c.name,
+        en: Math.round(c.energy),
+        cg: c.caught,
+        cb: c.combo,
+        tl: c.selectedTool,
+        cds: Object.fromEntries(Object.entries(c.cds).map(([k, v]) => [k, +v.toFixed(1)])),
+        rx: +c.reticleX.toFixed(2),
+        ry: +c.reticleY.toFixed(2),
+      })),
+      hazards: this.hazards.map((h) => ({
+        id: h.hid,
+        k: h.kind,
+        x: +(h.isOncoming ? h.mesh.position.x : h.targetX).toFixed(2),
+        y: +(h.isOncoming ? h.mesh.position.y : h.mesh.position.y).toFixed(2),
+        z: +h.mesh.position.z.toFixed(2),
+        ty: +h.targetY.toFixed(2),
+        st: h.state,
+        r: +h.radius.toFixed(2),
+      })),
+      cols: this.collectibles.map((c) => ({
+        id: c.cid,
+        k: c.type,
+        x: +c.mesh.position.x.toFixed(2),
+        y: +c.mesh.position.y.toFixed(2),
+        z: +c.mesh.position.z.toFixed(2),
+      })),
+    };
+    this.net.broadcast(snap);
+  }
+
+  applyMpSnapshot(snap) {
+    if (this.runMode !== 'mp_client') return;
+    this.mpLatestSnap = snap;
+    this.timeLeft = snap.t;
+    this.runTime = snap.rt;
+  }
+
+  updateMpClient(dt) {
+    this.env.update(dt, this.time, 5.4);
+    this.updateEffects(dt);
+
+    // Send local inputs to Host at 25Hz
+    this.mpInputTimer -= dt;
+    if (this.mpInputTimer <= 0 && this.net && this.mpMyRole === 'shrimp') {
+      this.mpInputTimer = 0.04;
+      let ix = 0;
+      let iy = 0;
+      if (this.isDirPressed('left')) ix -= 1;
+      if (this.isDirPressed('right')) ix += 1;
+      if (this.isDirPressed('up')) iy += 1;
+      if (this.isDirPressed('down')) iy -= 1;
+      const m = Math.hypot(ix, iy);
+      this.net.sendToHost({
+        type: 'input',
+        ix: m > 0 ? +(ix / m).toFixed(2) : 0,
+        iy: m > 0 ? +(iy / m).toFixed(2) : 0,
+      });
+    }
+
+    const snap = this.mpLatestSnap;
+    if (!snap) {
+      this.camera.position.set(0, 3.35, 8.95);
+      this.camera.lookAt(0, 2.7, 0);
+      return;
+    }
+
+    const myId = this.net ? this.net.myId : '';
+
+    // Sync shrimps with smooth lerp interpolation
+    const seenS = new Set();
+    for (const s of snap.shrimps) {
+      seenS.add(s.id);
+      let entry = this.mpClientMeshes.shrimps.get(s.id);
+      if (s.st === 'eliminated') {
+        if (entry) {
+          this.worldGroup.remove(entry.mesh);
+          this.mpClientMeshes.shrimps.delete(s.id);
+        }
+        continue;
+      }
+      if (!entry) {
+        const mesh = createShrimpMesh(s.sp || 'white', s.p ? 0.94 : 0.86, s.ac || 'none');
+        mesh.position.set(s.x, s.y, 0);
+        this.worldGroup.add(mesh);
+        entry = { mesh, data: s };
+        this.mpClientMeshes.shrimps.set(s.id, entry);
+      }
+      entry.data = s;
+      entry.mesh.position.lerp(new THREE.Vector3(s.x, s.y, 0), Math.min(1, dt * 16));
+      entry.mesh.rotation.z = s.st === 'captured' ? Math.sin(this.time * 26) * 0.5 : -s.vx * 0.05;
+      animateShrimp(entry.mesh, this.time, s.st === 'captured' ? 2.3 : s.star ? 2.0 : 1.15, s.st === 'captured' ? 1 : 0);
+    }
+    for (const [id, entry] of this.mpClientMeshes.shrimps.entries()) {
+      if (!seenS.has(id)) {
+        this.worldGroup.remove(entry.mesh);
+        this.mpClientMeshes.shrimps.delete(id);
+      }
+    }
+
+    // Sync hazards & warning rings
+    const seenH = new Set();
+    for (const h of snap.hazards) {
+      seenH.add(h.id);
+      let entry = this.mpClientMeshes.hazards.get(h.id);
+      if (!entry) {
+        const mesh = createHazardMesh(h.k);
+        this.worldGroup.add(mesh);
+        let ring = null;
+        if (h.st === 'telegraph' || h.st === 'plunge') {
+          const isBomb = h.k === 'salt_bomb' || h.k === 'chili_oil' || h.k === 'heater_rod';
+          ring = createWarningRing(h.r || 1.1, isBomb ? 0xffaa22 : 0xff3b47);
+          ring.position.set(h.x, h.ty, 0);
+          this.worldGroup.add(ring);
+        }
+        entry = { mesh, ring };
+        this.mpClientMeshes.hazards.set(h.id, entry);
+      }
+      entry.mesh.position.lerp(new THREE.Vector3(h.x, h.y, h.z), Math.min(1, dt * 18));
+      if (entry.ring) {
+        if (h.st === 'strike' || h.st === 'retreat') {
+          this.worldGroup.remove(entry.ring);
+          entry.ring = null;
+        } else {
+          entry.ring.scale.setScalar(1 + Math.sin(this.time * 22) * 0.08);
+        }
+      }
+    }
+    for (const [id, entry] of this.mpClientMeshes.hazards.entries()) {
+      if (!seenH.has(id)) {
+        this.worldGroup.remove(entry.mesh);
+        if (entry.ring) this.worldGroup.remove(entry.ring);
+        this.mpClientMeshes.hazards.delete(id);
+      }
+    }
+
+    // Sync collectibles
+    const seenC = new Set();
+    for (const c of snap.cols) {
+      seenC.add(c.id);
+      let mesh = this.mpClientMeshes.cols.get(c.id);
+      if (!mesh) {
+        mesh = createCollectibleMesh(c.k);
+        mesh.position.set(c.x, c.y, c.z);
+        this.worldGroup.add(mesh);
+        this.mpClientMeshes.cols.set(c.id, mesh);
+      }
+      mesh.position.lerp(new THREE.Vector3(c.x, c.y, c.z), Math.min(1, dt * 16));
+      mesh.rotation.y += dt * 3;
+    }
+    for (const [id, mesh] of this.mpClientMeshes.cols.entries()) {
+      if (!seenC.has(id)) {
+        this.worldGroup.remove(mesh);
+        this.mpClientMeshes.cols.delete(id);
+      }
+    }
+
+    // Camera & Markers
+    this.camera.position.set(0, 3.35, 8.95);
+    this.camera.lookAt(0, 2.7, 0);
+
+    // Show teammate chef reticle if 2 chefs exist
+    const otherChef = snap.chefs.find((c) => c.p !== myId);
+    if (this.mpMyRole === 'chef' && otherChef) {
+      this.chefReticleAlly.visible = true;
+      this.chefReticleAlly.position.lerp(new THREE.Vector3(otherChef.rx, otherChef.ry, 0.06), Math.min(1, dt * 14));
+    } else {
+      this.chefReticleAlly.visible = false;
+    }
+
+    if (this.mpMyRole === 'chef') {
+      this.chefReticle.visible = true;
+      this.chefReticle.rotation.z = this.time * 1.4;
+      this.playerMarkerGroup.visible = false;
+      this.cb.onCapture(null);
+    } else {
+      this.chefReticle.visible = false;
+      const myEntry = Array.from(this.mpClientMeshes.shrimps.values()).find((e) => e.data.p === myId);
+      if (myEntry) {
+        this.playerMarkerGroup.visible = true;
+        this.playerMarkerGroup.position.copy(myEntry.mesh.position);
+        this.playerMarkerArrow.position.y = 1.22 + Math.sin(this.time * 6.5) * 0.14;
+        this.playerMarkerArrow.rotation.y = this.time * 2.6;
+        if (myEntry.data.st === 'captured') {
+          this.cb.onCapture({
+            toolLabel: `被「${HAZARD_NAMES[myEntry.data.tk] || '大撈網'}」抓住了！`,
+            escapeProgress: myEntry.data.esc,
+            hoistProgress: myEntry.data.hst,
+          });
+        } else {
+          this.cb.onCapture(null);
+        }
+      } else {
+        this.playerMarkerGroup.visible = false;
+        this.cb.onCapture(null);
+      }
+    }
+
+    // Tags
+    if (this.cb.onRivalTags) {
+      const tags = [];
+      for (const s of snap.shrimps) {
+        if (s.st === 'eliminated') continue;
+        const isMe = s.p === myId;
+        const scr = this.projectToScreen(new THREE.Vector3(s.x, s.y + (isMe ? 1.38 : 0.95), 0));
+        tags.push({
+          id: s.id,
+          isPlayer: isMe,
+          name: isMe
+            ? (s.st === 'captured' ? '🆘 你（快掙脫!）' : `⭐ 你`)
+            : (this.mpMyRole === 'chef' && s.st === 'captured' ? `⬆️ 點擊猛拉！${s.n}` : s.n),
+          x: scr.x,
+          y: scr.y,
+          hpPct: Math.max(0, Math.round((s.hp / Math.max(1, s.mhp)) * 100)),
+          personality: s.p ? 'greedy' : 'dodger',
+          state: s.st,
+        });
+      }
+      this.cb.onRivalTags(tags);
+    }
+
+    // HUD
+    const alive = snap.shrimps.filter((s) => s.st !== 'eliminated').length;
+    if (this.mpMyRole === 'chef') {
+      const me = snap.chefs.find((c) => c.p === myId);
+      const totalCaught = snap.chefs.reduce((a, b) => a + b.cg, 0);
+      this.cb.onHud({
+        runMode: 'chef',
+        isMp: true,
+        aliveCount: alive,
+        chefEnergy: me ? me.en : 0,
+        chefMaxEnergy: 100,
+        chefSelectedTool: this.chefSelectedTool,
+        chefToolCds: me ? me.cds : {},
+        chefCaught: totalCaught,
+        chefTotal: snap.shrimps.length,
+        chefCombo: me ? me.cb : 0,
+        timeLeft: snap.t,
+        coins: totalCaught * 35,
+      });
+    } else {
+      const me = snap.shrimps.find((s) => s.p === myId);
+      this.cb.onHud({
+        runMode: 'battle',
+        isMp: true,
+        aliveCount: alive,
+        battleTotal: snap.shrimps.length,
+        battleKills: 0,
+        shrimp: getShrimpById((me && me.sp) || getSave().selectedShrimp),
+        stageName: this.stage.name,
+        hp: me ? me.hp : 0,
+        maxHp: me ? me.mhp : 100,
+        level: 1,
+        xp: 0,
+        xpNeed: 100,
+        timeLeft: snap.t,
+        distance: Math.floor(snap.rt * 8),
+        combo: 0,
+        coins: Math.floor(snap.rt * 2),
+        skillCd: me ? me.cd : 0,
+        skillCdMax: me ? me.cdm : 5,
+        allyCd: 99,
+        allyCdMax: 99,
+        upgrades: {},
+        activeBuffs: me && me.st === 'eliminated' ? [{ icon: '👻', label: '觀戰中' }] : [],
+        activeEvent: null,
+        boss: null,
+        isCaptured: me ? me.st === 'captured' : false,
+      });
+    }
+  }
+
+  updateMpCameraAndMarkers() {
+    this.camera.position.set(0, 3.35, 8.95);
+    this.camera.lookAt(0, 2.7, 0);
+
+    if (this.mpMyRole === 'chef') {
+      this.chefReticle.visible = true;
+      this.chefReticle.rotation.z = this.time * 1.4;
+      const myId = this.net ? this.net.myId : '';
+      const other = this.mpChefs.find((c) => c.peerId !== myId);
+      if (other) {
+        this.chefReticleAlly.visible = true;
+        this.chefReticleAlly.position.set(other.reticleX, other.reticleY, 0.06);
+      } else {
+        this.chefReticleAlly.visible = false;
+      }
+      this.cb.onCapture(null);
+    } else {
+      const me = this.getMyMpShrimp();
+      this.chefReticle.visible = false;
+      this.chefReticleAlly.visible = false;
+      if (me && me.state !== 'eliminated') {
+        this.playerMarkerGroup.visible = true;
+        this.playerMarkerGroup.position.copy(me.pos);
+        this.playerMarkerArrow.position.y = 1.22 + Math.sin(this.time * 6.5) * 0.14;
+        this.playerMarkerArrow.rotation.y = this.time * 2.6;
+        if (me.state === 'captured' && me.capture) {
+          this.cb.onCapture({
+            toolLabel: `被「${HAZARD_NAMES[me.capture.toolKind] || '大撈網'}」抓住了！`,
+            escapeProgress: me.capture.escapeProgress,
+            hoistProgress: me.capture.hoistProgress,
+          });
+        } else {
+          this.cb.onCapture(null);
+        }
+      } else {
+        this.playerMarkerGroup.visible = false;
+        this.cb.onCapture(null);
+      }
+    }
+  }
+
+  pushMpTags() {
+    if (!this.cb.onRivalTags) return;
+    const myId = this.net ? this.net.myId : '';
+    const tags = [];
+    for (const s of this.mpShrimps) {
+      if (s.state === 'eliminated') continue;
+      const isMe = s.peerId === myId;
+      const scr = this.projectToScreen(new THREE.Vector3(s.pos.x, s.pos.y + (isMe ? 1.38 : 0.95), 0));
+      tags.push({
+        id: s.id,
+        isPlayer: isMe,
+        name: isMe
+          ? (s.state === 'captured' ? '🆘 你（快掙脫!）' : '⭐ 你')
+          : (this.mpMyRole === 'chef' && s.state === 'captured' ? `⬆️ 點擊猛拉！${s.name}` : s.name),
+        x: scr.x,
+        y: scr.y,
+        hpPct: Math.max(0, Math.round((s.hp / Math.max(1, s.maxHp)) * 100)),
+        personality: s.isHuman ? 'greedy' : 'dodger',
+        state: s.state,
+      });
+    }
+    this.cb.onRivalTags(tags);
+  }
+
+  pushMpHud() {
+    const alive = this.mpShrimps.filter((s) => s.state !== 'eliminated').length;
+    if (this.mpMyRole === 'chef') {
+      const me = this.getMyMpChef();
+      const totalCaught = this.mpChefs.reduce((a, b) => a + b.caught, 0);
+      this.cb.onHud({
+        runMode: 'chef',
+        isMp: true,
+        aliveCount: alive,
+        chefEnergy: me ? me.energy : 0,
+        chefMaxEnergy: 100,
+        chefSelectedTool: me ? me.selectedTool : this.chefSelectedTool,
+        chefToolCds: me ? { ...me.cds } : {},
+        chefCaught: totalCaught,
+        chefTotal: this.mpShrimps.length,
+        chefCombo: me ? me.combo : 0,
+        timeLeft: this.timeLeft,
+        coins: totalCaught * 35,
+      });
+    } else {
+      const me = this.getMyMpShrimp();
+      this.cb.onHud({
+        runMode: 'battle',
+        isMp: true,
+        aliveCount: alive,
+        battleTotal: this.mpShrimps.length,
+        battleKills: 0,
+        shrimp: getShrimpById((me && me.speciesId) || this.shrimp.id),
+        stageName: this.stage.name,
+        hp: me ? Math.ceil(me.hp) : 0,
+        maxHp: me ? me.maxHp : 100,
+        level: 1,
+        xp: 0,
+        xpNeed: 100,
+        timeLeft: this.timeLeft,
+        distance: Math.floor(this.runTime * 8),
+        combo: 0,
+        coins: Math.floor(this.runTime * 2),
+        skillCd: me ? me.skillCd : 0,
+        skillCdMax: me ? me.skillCdMax : 5,
+        allyCd: 99,
+        allyCdMax: 99,
+        upgrades: {},
+        activeBuffs: me && me.state === 'eliminated' ? [{ icon: '👻', label: '觀戰中' }] : [],
+        activeEvent: null,
+        boss: null,
+        isCaptured: me ? me.state === 'captured' : false,
+      });
+    }
+  }
+
+  finishMpMatch(winner) {
+    const alive = this.mpShrimps.filter((s) => s.state !== 'eliminated').length;
+    const scoreboard = [
+      ...this.mpChefs.map((c) => ({
+        role: 'chef',
+        name: c.name,
+        detail: `料理 ${c.caught} 隻`,
+        score: c.caught * 35 + (winner === 'chef' ? 220 : 0),
+      })),
+      ...this.mpShrimps
+        .filter((s) => s.isHuman)
+        .map((s) => ({
+          role: 'shrimp',
+          name: s.name,
+          detail: s.state === 'eliminated' ? '已上桌' : '存活',
+          score: s.state === 'eliminated' ? 60 : 220,
+        })),
+    ];
+
+    const resultPayload = {
+      winner,
+      alive,
+      total: this.mpShrimps.length,
+      time: Math.floor(this.runTime),
+      scoreboard,
+    };
+
+    if (this.net) {
+      this.net.broadcast({ type: 'result', result: resultPayload });
+    }
+    this.applyMpResult(resultPayload);
+  }
+
+  applyMpResult(res) {
+    this.mode = 'victory';
+    this.resetPlayerVisuals();
+    this.env.setBossMood(false);
+    this.cb.onScreenFx('');
+    this.cb.onCapture(null);
+
+    const won =
+      (res.winner === 'chef' && this.mpMyRole === 'chef') ||
+      ((res.winner === 'shrimp' || res.winner === 'shrimp_br') && this.mpMyRole === 'shrimp');
+    const coins = won ? 220 : 80;
+    addCoins(coins);
+    sound.setBgmTrack('none');
+    if (won) sound.playVictory();
+    else sound.playEndingJingle();
+
+    this.cb.onVictory({
+      isMpResult: true,
+      mpWinner: res.winner,
+      mpMyRole: this.mpMyRole,
+      mpScoreboard: res.scoreboard || [],
+      isHost: this.net ? this.net.isHost() : false,
+      stageName: this.stage.name,
+      hasNextStage: false,
+      stats: {
+        time: res.time || 0,
+        alive: res.alive || 0,
+        total: res.total || 8,
+        coins,
+      },
     });
   }
 }

@@ -1,6 +1,7 @@
 // Application entry point for 我是一隻倖存蝦
 import { ShrimpSurvivorGame } from './game.js';
 import { GameUI } from './ui.js';
+import { MultiplayerManager } from './network.js';
 
 const canvas = document.getElementById('game-canvas');
 
@@ -21,4 +22,20 @@ const game = new ShrimpSurvivorGame(canvas, {
   onRivalTags: (tags) => ui && ui.renderRivalTags(tags),
 });
 
-ui = new GameUI(game);
+const net = new MultiplayerManager({
+  onStatus: (msg, isErr) => ui && ui.setMpStatus(msg, isErr),
+  onLobbyUpdate: (state) => ui && ui.renderMpLobby(state),
+  onMatchStart: (payload) => ui && ui.startMpMatch(payload),
+  onBackToLobby: () => ui && ui.returnToMpLobby(),
+  onDisconnected: (msg) => ui && ui.handleMpDisconnected(msg),
+  onClientMessage: (peerId, msg) => game.handleMpClientMsg(peerId, msg),
+  onPeerLeft: (peerId) => game.handleMpPeerLeft(peerId),
+  onHostMessage: (msg) => {
+    if (msg.type === 'snap') game.applyMpSnapshot(msg);
+    else if (msg.type === 'event') game.applyMpEvent(msg.ev);
+    else if (msg.type === 'result') game.applyMpResult(msg.result);
+  },
+});
+
+game.attachNetwork(net);
+ui = new GameUI(game, net);

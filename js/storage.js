@@ -5,6 +5,7 @@ const SAVE_KEY = 'survive_shrimp_save_v1';
 
 function createDefaultSave() {
   return {
+    playerName: '',
     coins: 0,
     selectedShrimp: 'white',
     selectedAccessory: 'none',
@@ -62,6 +63,7 @@ function loadSave() {
     return {
       ...def,
       ...parsed,
+      playerName: typeof parsed.playerName === 'string' ? parsed.playerName : '',
       unlockedShrimps: Array.isArray(parsed.unlockedShrimps)
         ? Array.from(new Set(['white', 'thai', ...parsed.unlockedShrimps]))
         : def.unlockedShrimps,

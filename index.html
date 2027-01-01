@@ -6,6 +6,7 @@
   <title>我是一隻倖存蝦 | 3D 活蝦倖存者</title>
   <meta name="description" content="模擬現撈活蝦逃生的立體 3D Roguelike 倖存者遊戲！選擇不同蝦種、閃避捕撈、掙脫大網、呼叫同伴、擊敗主廚 Boss，解鎖爆笑料理結局！" />
   <link rel="stylesheet" href="./css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -77,6 +78,9 @@
         <div class="menu-cta-row">
           <button id="start-game-btn" class="btn btn-primary btn-xl">
             <span>🚀 開始逃生</span>
+          </button>
+          <button id="open-mp-btn" class="btn btn-accent btn-xl-sub" type="button">
+            <span>🌐 房號 P2P 連線</span>
           </button>
         </div>
       </div>
@@ -446,11 +450,77 @@
         <h2 id="victory-title">逃生大成功！</h2>
         <p id="victory-subtitle">你成功擊敗了關卡 Boss，游向更寬廣的大海！</p>
         <div id="victory-stats" class="run-stats-row"></div>
+        <div id="mp-scoreboard" class="mp-scoreboard hidden"></div>
         <div class="victory-actions">
           <button id="victory-next-btn" class="btn btn-primary">➡️ 挑戰下一關</button>
+          <button id="victory-mp-lobby-btn" class="btn btn-accent hidden">🔄 回到連線房間</button>
           <button id="victory-replay-btn" class="btn btn-secondary">🔄 再戰本關</button>
           <button id="victory-menu-btn" class="btn btn-ghost">🏠 返回大廳</button>
         </div>
+      </div>
+    </div>
+
+    <!-- P2P Multiplayer Lobby Modal -->
+    <div id="mp-lobby-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-lg mp-lobby-card">
+        <div class="modal-header">
+          <h2>🌐 房號 P2P 連線對戰</h2>
+          <button class="close-btn" data-close-modal="mp-lobby-modal">✕</button>
+        </div>
+        <p class="modal-desc">純前端 WebRTC 連線（免伺服器）！最多同時 <strong>2 位流水蝦老闆</strong>，其餘玩家當活蝦，不足 8 隻自動補 AI 活蝦！</p>
+
+        <div class="mp-nick-row">
+          <label for="mp-nickname-input">你的暱稱：</label>
+          <input id="mp-nickname-input" class="mp-input" type="text" maxlength="10" placeholder="輸入搞笑暱稱" />
+        </div>
+
+        <div id="mp-entry-view" class="mp-entry-view">
+          <button id="mp-create-btn" class="btn btn-primary btn-block mp-create-btn" type="button">🏠 建立房間（取得 4 碼房號）</button>
+          <div class="mp-divider">或輸入朋友的 4 碼房號</div>
+          <div class="mp-join-row">
+            <input id="mp-code-input" class="mp-code-input" type="text" maxlength="4" placeholder="ABCD" autocomplete="off" />
+            <button id="mp-join-btn" class="btn btn-accent" type="button">🚪 加入房間</button>
+          </div>
+        </div>
+
+        <div id="mp-room-view" class="mp-room-view hidden">
+          <div class="mp-room-header">
+            <div class="mp-room-code-box">
+              <span class="mp-room-label">房間代碼</span>
+              <strong id="mp-room-code-display">----</strong>
+            </div>
+            <button id="mp-copy-link-btn" class="btn btn-secondary" type="button">📋 複製邀請連結</button>
+          </div>
+
+          <div class="mp-role-grid">
+            <button id="mp-role-shrimp-btn" class="mp-role-btn active" type="button">
+              <span class="mp-role-icon">🦐</span>
+              <strong>當活蝦（魚）</strong>
+              <small>閃紅圈、撞對手、拚存活</small>
+            </button>
+            <button id="mp-role-chef-btn" class="mp-role-btn" type="button">
+              <span class="mp-role-icon">👨‍🍳</span>
+              <strong>當流水蝦老闆（<span id="mp-chef-count">0</span>/2）</strong>
+              <small>點擊水面下網抓光活蝦！</small>
+            </button>
+          </div>
+
+          <div id="mp-stage-row" class="mp-stage-row">
+            <button id="mp-stage-prev-btn" class="btn btn-chip" type="button">◀</button>
+            <span id="mp-stage-label" class="mp-stage-label">第 1 關：夜市魚缸</span>
+            <button id="mp-stage-next-btn" class="btn btn-chip" type="button">▶</button>
+          </div>
+
+          <div id="mp-player-list" class="mp-player-list"></div>
+          <div id="mp-fill-hint" class="mp-fill-hint">🤖 開局將自動補 AI 活蝦至 8 隻</div>
+
+          <div class="mp-room-actions">
+            <button id="mp-start-btn" class="btn btn-primary" type="button">🚀 開始連線對戰！</button>
+            <button id="mp-leave-btn" class="btn btn-danger-outline" type="button">🚪 離開房間</button>
+          </div>
+        </div>
+
+        <div id="mp-status-text" class="mp-status">提示：房主切換手機背景或關閉分頁會中斷房間；公司 Wi-Fi 若阻擋 P2P 可改用手機熱點。</div>
       </div>
     </div>
   </div>
