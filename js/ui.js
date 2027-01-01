@@ -56,8 +56,12 @@ export class GameUI {
   }
 
   applyDpadVisibility() {
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    const show = getSave().settings.showDpad || isTouch;
+    const isTouch =
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const isNarrow = window.innerWidth <= 900;
+    const show = getSave().settings.showDpad || isTouch || isNarrow;
     $('setting-dpad-toggle').checked = getSave().settings.showDpad;
     $('virtual-dpad').classList.toggle('hidden', !show);
   }
@@ -146,23 +150,99 @@ export class GameUI {
       this.game.handleWiggle('right');
     });
 
-    // Virtual D-pad
-    document.querySelectorAll('.dpad-btn').forEach((btn) => {
-      const dir = btn.dataset.dir;
-      const on = (e) => {
-        e.preventDefault();
-        btn.classList.add('active');
-        this.game.setTouchDir(dir, true);
-      };
-      const off = () => {
-        btn.classList.remove('active');
+    // Re-evaluate D-pad visibility when rotating phone or resizing viewport
+    window.addEventListener('resize', () => this.applyDpadVisibility());
+
+    // Prevent mobile long-press context menus on touch controls
+    const actionBtns = $('action-buttons');
+    const dpad = $('virtual-dpad');
+    dpad.addEventListener('contextmenu', (e) => e.preventDefault());
+    actionBtns.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Bottom-Left Virtual D-Pad with pointer-captured continuous 8-way touch/slide tracking
+    const dpadBtns = {
+      up: dpad.querySelector('[data-dir="up"]'),
+      down: dpad.querySelector('[data-dir="down"]'),
+      left: dpad.querySelector('[data-dir="left"]'),
+      right: dpad.querySelector('[data-dir="right"]'),
+    };
+    const dirs = ['up', 'down', 'left', 'right'];
+    let activeDpadPointerId = null;
+    let lastCaptureHoriz = null;
+
+    const clearDpad = () => {
+      dirs.forEach((dir) => {
         this.game.setTouchDir(dir, false);
-      };
-      btn.addEventListener('pointerdown', on);
-      btn.addEventListener('pointerup', off);
-      btn.addEventListener('pointerleave', off);
-      btn.addEventListener('pointercancel', off);
+        if (dpadBtns[dir]) dpadBtns[dir].classList.remove('active');
+      });
+      lastCaptureHoriz = null;
+    };
+
+    const updateDpadFromPoint = (clientX, clientY) => {
+      const rect = dpad.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const dx = clientX - cx;
+      const dy = clientY - cy;
+      const radius = Math.min(rect.width, rect.height) * 0.5;
+      const deadzone = radius * 0.18;
+      const dist = Math.hypot(dx, dy);
+
+      const active = { up: false, down: false, left: false, right: false };
+      if (dist > deadzone) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        if (nx < -0.36) active.left = true;
+        if (nx > 0.36) active.right = true;
+        if (ny < -0.36) active.up = true;
+        if (ny > 0.36) active.down = true;
+      }
+
+      dirs.forEach((dir) => {
+        this.game.setTouchDir(dir, active[dir]);
+        if (dpadBtns[dir]) dpadBtns[dir].classList.toggle('active', active[dir]);
+      });
+
+      // Allow mobile players to wiggle free directly using the bottom-left D-pad when caught
+      if (this.game.mode === 'captured') {
+        const horiz = active.left && !active.right ? 'left' : active.right && !active.left ? 'right' : null;
+        if (horiz && horiz !== lastCaptureHoriz) {
+          lastCaptureHoriz = horiz;
+          this.flashWiggleBtn(horiz === 'left' ? 'wiggle-left-btn' : 'wiggle-right-btn');
+          this.game.handleWiggle(horiz);
+        } else if (!horiz) {
+          lastCaptureHoriz = null;
+        }
+      }
+    };
+
+    dpad.addEventListener('pointerdown', (e) => {
+      if (activeDpadPointerId !== null) return;
+      e.preventDefault();
+      sound.unlock();
+      activeDpadPointerId = e.pointerId;
+      try {
+        dpad.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore browsers that disallow pointer capture on synthetic events
+      }
+      updateDpadFromPoint(e.clientX, e.clientY);
     });
+
+    dpad.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== activeDpadPointerId) return;
+      e.preventDefault();
+      updateDpadFromPoint(e.clientX, e.clientY);
+    });
+
+    const releaseDpad = (e) => {
+      if (e.pointerId !== activeDpadPointerId) return;
+      activeDpadPointerId = null;
+      clearDpad();
+    };
+    dpad.addEventListener('pointerup', releaseDpad);
+    dpad.addEventListener('pointercancel', releaseDpad);
+    dpad.addEventListener('lostpointercapture', releaseDpad);
 
     // Settings controls
     $('preset-arrows-btn').addEventListener('click', () => {

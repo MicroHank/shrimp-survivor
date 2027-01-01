@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>我是一隻倖存蝦 | 3D 活蝦倖存者</title>
   <meta name="description" content="模擬現撈活蝦逃生的立體 3D Roguelike 倖存者遊戲！選擇不同蝦種、閃避捕撈、掙脫大網、呼叫同伴、擊敗主廚 Boss，解鎖爆笑料理結局！" />
   <link rel="stylesheet" href="./css/style.css" />
@@ -151,12 +151,13 @@
         <div class="warn-sub" id="boss-warning-name">阿豪師傅的黃金大抄網</div>
       </div>
 
-      <!-- Bottom Left: Optional Virtual D-Pad -->
+      <!-- Bottom Left: Virtual D-Pad (auto-shown on mobile/narrow screens or via settings) -->
       <div id="virtual-dpad" class="virtual-dpad hidden" aria-label="方向控制盤">
-        <button class="dpad-btn dpad-up" data-dir="up" aria-label="向上">▲</button>
-        <button class="dpad-btn dpad-left" data-dir="left" aria-label="向左">◀</button>
-        <button class="dpad-btn dpad-right" data-dir="right" aria-label="向右">▶</button>
-        <button class="dpad-btn dpad-down" data-dir="down" aria-label="向下">▼</button>
+        <button class="dpad-btn dpad-up" data-dir="up" type="button" aria-label="向上">▲</button>
+        <button class="dpad-btn dpad-left" data-dir="left" type="button" aria-label="向左">◀</button>
+        <div class="dpad-center" aria-hidden="true"></div>
+        <button class="dpad-btn dpad-right" data-dir="right" type="button" aria-label="向右">▶</button>
+        <button class="dpad-btn dpad-down" data-dir="down" type="button" aria-label="向下">▼</button>
       </div>
 
       <!-- Bottom Right: Special Skill & Call Allies Buttons (Required) -->
