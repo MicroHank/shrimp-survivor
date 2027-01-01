@@ -1,5 +1,6 @@
 // UI controller connecting menus, HUD, keybind settings, modals, and EndingScenePlayer
 import {
+  ACCESSORIES,
   DEFAULT_KEYBINDS,
   ENDINGS,
   KEYBIND_LABELS,
@@ -443,6 +444,7 @@ export class GameUI {
   openModal(id) {
     if (id === 'stage-modal') this.renderStages();
     if (id === 'shrimp-modal') this.renderShrimps();
+    if (id === 'cosmetic-modal') this.renderCosmetics();
     if (id === 'meta-modal') this.renderMeta();
     if (id === 'gallery-modal') this.renderGallery();
     if (id === 'settings-modal') this.renderKeybinds();
@@ -499,6 +501,7 @@ export class GameUI {
     const sh = getShrimpById(save.selectedShrimp);
     $('menu-coins').textContent = save.coins;
     $('shrimp-modal-coins').textContent = save.coins;
+    $('cosmetic-modal-coins').textContent = save.coins;
     $('meta-modal-coins').textContent = save.coins;
 
     $('hero-shrimp-icon').textContent = sh.icon;
@@ -506,6 +509,7 @@ export class GameUI {
     $('hero-shrimp-skill').textContent = `技能：${sh.skill.name}`;
 
     $('shrimp-count-badge').textContent = `${save.unlockedShrimps.length}/${SHRIMPS.length}`;
+    $('cosmetic-count-badge').textContent = `${save.unlockedAccessories.length}/${ACCESSORIES.length}`;
     $('meta-level-badge').textContent = `Lv.${getTotalMetaLevels()}`;
     $('ending-count-badge').textContent = `${save.unlockedEndings.length}/${ENDINGS.length}`;
 
@@ -517,6 +521,60 @@ export class GameUI {
     const clearedMark = save.clearedStages.includes(save.selectedStage) ? ' ✓已通關' : '';
     $('hero-stage-name').textContent = st.shortName;
     $('hero-stage-meta').textContent = `${st.difficulty || ''}${clearedMark}・點我選 ${STAGES.length} 關`;
+  }
+
+  renderCosmetics() {
+    const save = getSave();
+    const grid = $('cosmetic-grid');
+    grid.innerHTML = '';
+    $('cosmetic-modal-coins').textContent = save.coins;
+
+    ACCESSORIES.forEach((acc) => {
+      const unlocked = save.unlockedAccessories.includes(acc.id);
+      const selected = save.selectedAccessory === acc.id;
+      const card = document.createElement('div');
+      card.className = `cosmetic-card ${selected ? 'selected' : ''}`;
+      card.innerHTML = `
+        <div class="cosmetic-icon">${acc.icon}</div>
+        <div class="cosmetic-name">${acc.name}</div>
+        <div class="cosmetic-desc">${acc.desc}</div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (selected) {
+        btn.className = 'btn btn-accent btn-sm btn-block';
+        btn.textContent = '✓ 已穿戴';
+      } else if (unlocked) {
+        btn.className = 'btn btn-secondary btn-sm btn-block';
+        btn.textContent = '穿戴造型';
+        btn.addEventListener('click', () => {
+          save.selectedAccessory = acc.id;
+          persistSave();
+          sound.playClick();
+          this.game.setPreview(save.selectedShrimp, save.selectedStage);
+          this.renderCosmetics();
+          this.refreshMenu();
+        });
+      } else {
+        btn.className = 'btn btn-primary btn-sm btn-block';
+        btn.textContent = `🪙 ${acc.cost} 解鎖`;
+        btn.disabled = save.coins < acc.cost;
+        btn.addEventListener('click', () => {
+          if (spendCoins(acc.cost)) {
+            save.unlockedAccessories.push(acc.id);
+            save.selectedAccessory = acc.id;
+            persistSave();
+            sound.playLevelUp();
+            this.game.setPreview(save.selectedShrimp, save.selectedStage);
+            this.renderCosmetics();
+            this.refreshMenu();
+          }
+        });
+      }
+      card.appendChild(btn);
+      grid.appendChild(card);
+    });
   }
 
   renderStages() {
@@ -780,6 +838,29 @@ export class GameUI {
       })
       .join('');
 
+    // Active buffs chips (Roguelike upgrades + live field power-up / debuff timers)
+    const buffsEl = $('hud-buffs');
+    const upgChips = Object.keys(data.upgrades)
+      .map((id) => {
+        const u = ROGUELIKE_UPGRADES.find((x) => x.id === id);
+        if (!u) return '';
+        return `<span class="buff-chip">${u.icon} ${data.upgrades[id]}</span>`;
+      })
+      .join('');
+    const powerChips = (data.activeBuffs || [])
+      .map((b) => `<span class="buff-chip power">${b.icon} ${b.label}</span>`)
+      .join('');
+    buffsEl.innerHTML = powerChips + upgChips;
+
+    // Tank random event banner
+    const evEl = $('event-banner');
+    if (data.activeEvent) {
+      evEl.textContent = `${data.activeEvent.title}（${data.activeEvent.timeLeft}s）`;
+      evEl.classList.remove('hidden');
+    } else {
+      evEl.classList.add('hidden');
+    }
+
     // Boss bar
     if (data.boss) {
       $('stage-timer-box').classList.add('hidden');
@@ -855,7 +936,7 @@ export class GameUI {
     $('hoist-text').textContent = `${hoistPct}%`;
   }
 
-  showEndingModal({ ending, isNew, stats, fromGallery = false }) {
+  showEndingModal({ ending, isNew, stats, accessoryId = null, fromGallery = false }) {
     $('ending-new-badge').classList.toggle('hidden', !isNew);
     $('ending-title').textContent = ending.title;
     $('ending-subtitle').textContent = ending.subtitle;
@@ -880,7 +961,7 @@ export class GameUI {
     $('ending-gallery-actions').classList.toggle('hidden', !fromGallery);
 
     $('ending-modal').classList.remove('hidden');
-    this.endingPlayer.start(ending.id);
+    this.endingPlayer.start(ending.id, accessoryId || getSave().selectedAccessory || 'none');
   }
 
   showVictoryModal({ stageName, hasNextStage, stats }) {

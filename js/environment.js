@@ -212,7 +212,14 @@ export class TankEnvironment {
     this.overheadLight.position.set(0, 10.2, -10);
     scene.add(this.overheadLight);
 
+    // Tracking spotlight used during the 'blackout' tank event
+    this.playerSpotLight = new THREE.PointLight(0xfff1c4, 0, 16);
+    this.playerSpotLight.position.set(0, 2.5, 1.5);
+    scene.add(this.playerSpotLight);
+
     this.bossMode = false;
+    this.activeEventId = null;
+    this.savedPalette = null;
     this.baseAccentColor = new THREE.Color(0xffd166);
     this.rebuildHumans(0);
   }
@@ -304,10 +311,15 @@ export class TankEnvironment {
   }
 
   applyStagePalette(palette, stageIdx = 0) {
+    this.savedPalette = palette;
     this.scene.background = new THREE.Color(palette.bg);
     this.scene.fog = new THREE.FogExp2(palette.fog, 0.022);
     this.surfaceMat.color.setHex(palette.waterTop);
     this.hemiLight.color.setHex(palette.ambient);
+    this.hemiLight.intensity = 1.05;
+    this.dirLight.intensity = 1.25;
+    this.overheadLight.intensity = 26;
+    this.playerSpotLight.intensity = 0;
     this.pillarMat.color.setHex(palette.pillar);
     this.baseAccentColor.setHex(palette.accent);
     this.accentLight.color.copy(this.baseAccentColor);
@@ -316,7 +328,36 @@ export class TankEnvironment {
     this.floorMat.map = makeFloorTexture(palette.floorTileA, palette.floorTileB);
     this.floorMat.needsUpdate = true;
     this.bossMode = false;
+    this.activeEventId = null;
     this.rebuildHumans(stageIdx);
+  }
+
+  setEventMood(eventId) {
+    this.activeEventId = eventId || null;
+    const p = this.savedPalette;
+    if (this.activeEventId === 'blackout') {
+      this.scene.background = new THREE.Color(0x02060c);
+      this.scene.fog = new THREE.FogExp2(0x02060c, 0.048);
+      this.hemiLight.intensity = 0.18;
+      this.dirLight.intensity = 0.22;
+      this.overheadLight.intensity = 4;
+      this.playerSpotLight.intensity = 34;
+    } else {
+      if (p) {
+        this.scene.background = new THREE.Color(p.bg);
+        this.scene.fog = new THREE.FogExp2(p.fog, 0.022);
+      }
+      this.hemiLight.intensity = 1.05;
+      this.dirLight.intensity = 1.25;
+      this.overheadLight.intensity = 26;
+      this.playerSpotLight.intensity = 0;
+    }
+  }
+
+  setPlayerLightPos(pos) {
+    if (this.playerSpotLight && pos) {
+      this.playerSpotLight.position.set(pos.x, pos.y + 0.6, pos.z + 1.8);
+    }
   }
 
   setBossMood(active) {
@@ -340,8 +381,9 @@ export class TankEnvironment {
       }
     }
 
+    const bubbleMult = this.activeEventId === 'aerator_surge' ? 3.2 : 1.0;
     for (const b of this.bubbles) {
-      b.position.y += b.userData.rise * dt;
+      b.position.y += b.userData.rise * bubbleMult * dt;
       b.position.z += forwardSpeed * 0.65 * dt;
       b.position.x += Math.sin(time * 2.5 + b.position.y) * 0.15 * dt;
       if (b.position.y > 6.2) b.position.y = 0.2;
@@ -349,12 +391,13 @@ export class TankEnvironment {
     }
 
     for (let i = 0; i < this.rays.length; i++) {
-      this.rays[i].material.opacity = 0.055 + Math.sin(time * 1.4 + i) * 0.028;
+      this.rays[i].material.opacity = this.activeEventId === 'blackout' ? 0.01 : 0.055 + Math.sin(time * 1.4 + i) * 0.028;
     }
 
     // Animate overhead humans walking, pointing, scooping, and cheering
+    const humanRate = this.activeEventId === 'tour_group' ? 2.2 : 1.0;
     for (const h of this.humans) {
-      h.actionTimer -= dt;
+      h.actionTimer -= dt * humanRate;
       if (h.actionTimer <= 0) {
         const roll = Math.random();
         if (roll < 0.48) {

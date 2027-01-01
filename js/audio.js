@@ -913,6 +913,27 @@ class SoundManager {
     }
   }
 
+  playPowerup(kind) {
+    if (kind === 'power_star') {
+      [587, 740, 880, 1175].forEach((n, i) => this.tone(n, n * 1.06, 0.12, 'triangle', 0.15, i * 0.055));
+    } else if (kind === 'power_freeze') {
+      this.tone(1320, 1980, 0.18, 'sine', 0.13);
+      this.tone(990, 1480, 0.22, 'triangle', 0.12, 0.08);
+    } else if (kind === 'power_magnet') {
+      this.tone(320, 960, 0.22, 'sawtooth', 0.1);
+      this.tone(640, 1280, 0.18, 'sine', 0.11, 0.08);
+    } else {
+      this.tone(440, 880, 0.14, 'triangle', 0.14);
+      this.noise(0.12, 1800, 'bandpass', 0.11, 0.04);
+    }
+  }
+
+  playEventAlert() {
+    this.tone(523, 523, 0.11, 'square', 0.09, 0);
+    this.tone(659, 659, 0.11, 'square', 0.09, 0.12);
+    this.tone(784, 1046, 0.22, 'triangle', 0.12, 0.24);
+  }
+
   playVictory() {
     const notes = [523, 659, 784, 1046, 784, 1046, 1318];
     const times = [0, 0.1, 0.2, 0.32, 0.5, 0.62, 0.78];

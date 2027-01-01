@@ -770,6 +770,96 @@ export const HAZARD_NAMES = {
   boss: 'Boss 終極捕具',
 };
 
+export const ACCESSORIES = [
+  {
+    id: 'none',
+    name: '原味裸奔',
+    icon: '🦐',
+    cost: 0,
+    desc: '保持最純粹的現撈活蝦風貌。',
+  },
+  {
+    id: 'sunglasses',
+    name: '夜市黑墨鏡',
+    icon: '🕶️',
+    cost: 0,
+    desc: '就算快被烤熟也要保持帥氣！（免費贈送）',
+  },
+  {
+    id: 'straw_hat',
+    name: '航海草帽',
+    icon: '👒',
+    cost: 80,
+    desc: '我是要成為蝦王的男人！',
+  },
+  {
+    id: 'headband',
+    name: '必勝熱血頭帶',
+    icon: '🥋',
+    cost: 120,
+    desc: '綁上紅色頭帶，逃生氣勢 +999！',
+  },
+  {
+    id: 'chef_hat',
+    name: '臥底主廚帽',
+    icon: '👨‍🍳',
+    cost: 180,
+    desc: '混進人類廚房當內應，別把我撈起來！',
+  },
+  {
+    id: 'floatie',
+    name: '鴨鴨游泳圈',
+    icon: '🛟',
+    cost: 220,
+    desc: '雖然我是蝦子會游泳，但可愛就是無敵。',
+  },
+  {
+    id: 'cape',
+    name: '蝦俠紅披風',
+    icon: '🦸',
+    cost: 300,
+    desc: '在水流中迎風飄揚的英雄紅披風！',
+  },
+];
+
+export const TANK_EVENTS = [
+  {
+    id: 'tour_group',
+    title: '🚌 團體客包場！',
+    desc: '捕具變多，但金幣雙倍＋金幣雨！',
+    duration: 14,
+  },
+  {
+    id: 'blackout',
+    title: '💡 夜市跳電啦！',
+    desc: '魚缸變暗只剩探照燈，經驗與閃避獎勵 +50%！',
+    duration: 13,
+  },
+  {
+    id: 'water_change',
+    title: '🌊 老闆換水大沖刷！',
+    desc: '水流暴衝，大量經驗珠與金幣湧入！',
+    duration: 13,
+  },
+  {
+    id: 'aerator_surge',
+    title: '🫧 打氧機暴走！',
+    desc: '強勁氣泡把你往上頂！泳速 +15%！',
+    duration: 13,
+  },
+];
+
+export const POWERUPS = [
+  { id: 'power_star', name: '狂暴能量飼料', icon: '⚡', duration: 4.5 },
+  { id: 'power_freeze', name: '時間凍結冰晶', icon: '❄️', duration: 3.8 },
+  { id: 'power_magnet', name: '超級磁鐵蝦膏', icon: '🧲', duration: 6.0 },
+  { id: 'power_garlic', name: '爆香蒜泥護身符', icon: '🧄', duration: 6.0 },
+];
+
+export function getAccessoryById(id) {
+  return ACCESSORIES.find((a) => a.id === id) || ACCESSORIES[0];
+}
+
 export function getShrimpById(id) {
   return SHRIMPS.find((s) => s.id === id) || SHRIMPS[0];
 }

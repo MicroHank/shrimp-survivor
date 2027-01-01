@@ -7,8 +7,10 @@ function createDefaultSave() {
   return {
     coins: 0,
     selectedShrimp: 'white',
+    selectedAccessory: 'none',
     selectedStage: 0,
     unlockedShrimps: ['white', 'thai'],
+    unlockedAccessories: ['none', 'sunglasses'],
     clearedStages: [],
     metaLevels: {
       shell: 0,
@@ -51,6 +53,10 @@ function loadSave() {
       unlockedShrimps: Array.isArray(parsed.unlockedShrimps)
         ? Array.from(new Set(['white', 'thai', ...parsed.unlockedShrimps]))
         : def.unlockedShrimps,
+      unlockedAccessories: Array.isArray(parsed.unlockedAccessories)
+        ? Array.from(new Set(['none', 'sunglasses', ...parsed.unlockedAccessories]))
+        : def.unlockedAccessories,
+      selectedAccessory: typeof parsed.selectedAccessory === 'string' ? parsed.selectedAccessory : def.selectedAccessory,
       clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
       unlockedEndings: Array.isArray(parsed.unlockedEndings) ? parsed.unlockedEndings : [],
       metaLevels: { ...def.metaLevels, ...(parsed.metaLevels || {}) },

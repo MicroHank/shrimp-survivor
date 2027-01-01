@@ -2,8 +2,10 @@
 import * as THREE from 'three';
 import {
   HAZARD_NAMES,
+  POWERUPS,
   ROGUELIKE_UPGRADES,
   STAGES,
+  TANK_EVENTS,
   computePlayerStats,
   getEndingById,
   getShrimpById,
@@ -151,6 +153,15 @@ export class ShrimpSurvivorGame {
     this.spawnTimer = 1.1;
     this.collectibleTimer = 0.6;
     this.healTimer = 18;
+    this.powerupTimer = 11;
+    this.starTimer = 0;
+    this.freezeTimer = 0;
+    this.garlicTimer = 0;
+    this.garlicTick = 0;
+    this.magnetBoostTimer = 0;
+    this.eventCooldown = 28;
+    this.activeEvent = null;
+    this.eventCoinTimer = 0;
     this.bossAttackTimer = 1.8;
     this.counterOrbTimer = 2.6;
     this.shownCaptureTip = false;
@@ -258,7 +269,7 @@ export class ShrimpSurvivorGame {
     if (this.playerMesh) {
       this.scene.remove(this.playerMesh);
     }
-    this.playerMesh = createShrimpMesh(speciesId, 1.0);
+    this.playerMesh = createShrimpMesh(speciesId, 1.0, getSave().selectedAccessory || 'none');
     this.scene.add(this.playerMesh);
   }
 
@@ -319,7 +330,9 @@ export class ShrimpSurvivorGame {
   returnToMenu() {
     this.clearWorld();
     this.captureState = null;
+    this.activeEvent = null;
     this.env.setBossMood(false);
+    this.env.setEventMood(null);
     this.mode = 'menu';
     this.setPreview(getSave().selectedShrimp, getSave().selectedStage);
     sound.setBgmDuck(false);
@@ -419,7 +432,8 @@ export class ShrimpSurvivorGame {
 
   // --- Combat / Progression ---
   gainXP(amount, srcPos = this.pos) {
-    const gain = Math.round(amount * this.xpMult * (1 + (this.upgrades.feast || 0) * 0.25));
+    const evMult = this.activeEvent && this.activeEvent.id === 'blackout' ? 1.5 : 1.0;
+    const gain = Math.round(amount * this.xpMult * evMult * (1 + (this.upgrades.feast || 0) * 0.25));
     this.xp += gain;
     if (this.xp >= this.xpNeed && this.mode === 'playing') {
       this.triggerLevelUp();
@@ -428,7 +442,8 @@ export class ShrimpSurvivorGame {
   }
 
   gainCoins(amount, srcPos = this.pos) {
-    const gain = Math.max(1, Math.round(amount * this.coinMult * (1 + (this.upgrades.feast || 0) * 0.25)));
+    const evMult = this.activeEvent && this.activeEvent.id === 'tour_group' ? 2.0 : 1.0;
+    const gain = Math.max(1, Math.round(amount * this.coinMult * evMult * (1 + (this.upgrades.feast || 0) * 0.25)));
     this.runCoins += gain;
     this.floatText(srcPos, `+${gain} 🪙`, 'coin');
     sound.playCoin();
@@ -674,10 +689,12 @@ export class ShrimpSurvivorGame {
     }
 
     const toolKind = h ? h.kind : 'boss';
-    const netMult = toolKind === 'scoop_net' || toolKind === 'sweeping_net' ? 1.18 : 1.0;
+    const isNet = toolKind === 'scoop_net' || toolKind === 'sweeping_net';
+    const netMult = isNet ? 1.30 : 1.0;
     const fatigue = Math.min(11, this.escapesCount * 2.2);
     this.captureState = {
       toolKind,
+      isNet,
       toolLabel: `被「${HAZARD_NAMES[toolKind] || '人類大撈網'}」抓住了！`,
       hazardRef: h,
       escapeProgress: 0,
@@ -743,8 +760,9 @@ export class ShrimpSurvivorGame {
     if (this.mode !== 'captured' || !this.captureState) return;
     const isAlternate = this.captureState.lastDir !== dir;
     this.captureState.lastDir = dir;
-    const mult = isAlternate ? 0.56 : 0.14;
-    const gain = this.escapePower * mult;
+    const mult = isAlternate ? 0.48 : 0.14;
+    const netResist = this.captureState.isNet ? 0.84 : 1.0;
+    const gain = this.escapePower * mult * netResist;
     this.addEscapeProgress(gain);
     this.shakeAmt = Math.max(this.shakeAmt, 0.28);
     this.pos.x += dir === 'left' ? -0.18 : 0.18;
@@ -831,6 +849,7 @@ export class ShrimpSurvivorGame {
     this.cb.onEnding({
       ending,
       isNew,
+      accessoryId: getSave().selectedAccessory || 'none',
       stats: {
         time: Math.floor(this.runTime),
         distance: Math.floor(this.distance),
@@ -884,6 +903,8 @@ export class ShrimpSurvivorGame {
       phaseTime: 0,
       hitFlash: 0,
     };
+    this.activeEvent = null;
+    this.env.setEventMood(null);
     this.counterOrbTimer = 2.0;
     this.shownCounterTip = false;
     this.shownEnrageTip = false;
@@ -1075,8 +1096,27 @@ export class ShrimpSurvivorGame {
     this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dt);
     this.slowTimer = Math.max(0, this.slowTimer - dt);
     this.stunTimer = Math.max(0, this.stunTimer - dt);
+    this.starTimer = Math.max(0, this.starTimer - dt);
+    this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+    this.garlicTimer = Math.max(0, this.garlicTimer - dt);
+    this.magnetBoostTimer = Math.max(0, this.magnetBoostTimer - dt);
     this.decoyCd = Math.max(0, this.decoyCd - dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.9);
+
+    if (this.starTimer > 0) {
+      this.invulnTimer = Math.max(this.invulnTimer, 0.25);
+    }
+
+    // Garlic aura repels hazards & hurts Boss
+    if (this.mode === 'playing' && this.garlicTimer > 0) {
+      this.garlicTick -= dt;
+      if (this.garlicTick <= 0) {
+        this.garlicTick = 0.78;
+        this.spawnRingFX(this.pos, 0x4df0a0, 5.4, 0.42);
+        this.repelHazards(4.4);
+        if (this.boss) this.damageBoss(55);
+      }
+    }
 
     // Chili oil burn damage-over-time
     if (this.mode === 'playing' && this.burnTimer > 0) {
@@ -1112,12 +1152,41 @@ export class ShrimpSurvivorGame {
     }
 
     // Forward speed & stage clock
-    const fwdSpeed = this.stage.forwardSpeed * (this.dashTimer > 0 ? 1.55 : 1.0);
+    const evWaterMult = this.activeEvent && this.activeEvent.id === 'water_change' ? 1.55 : 1.0;
+    const fwdSpeed = this.stage.forwardSpeed * evWaterMult * (this.dashTimer > 0 ? 1.55 : 1.0);
     if (this.mode === 'playing') {
       this.runTime += dt;
       this.distance += fwdSpeed * dt * 0.65;
       if (!this.boss) {
         this.timeLeft = Math.max(0, this.timeLeft - dt);
+        // Tank random event lifecycle
+        if (this.activeEvent) {
+          this.activeEvent.timeLeft -= dt;
+          if (this.activeEvent.id === 'tour_group') {
+            this.eventCoinTimer -= dt;
+            if (this.eventCoinTimer <= 0) {
+              this.eventCoinTimer = 0.55;
+              this.spawnCollectible('coin');
+            }
+          }
+          if (this.activeEvent.timeLeft <= 0) {
+            this.activeEvent = null;
+            this.env.setEventMood(null);
+            this.eventCooldown = 34 + Math.random() * 10;
+          }
+        } else {
+          this.eventCooldown -= dt;
+          if (this.eventCooldown <= 0 && this.timeLeft > 16) {
+            const ev = TANK_EVENTS[Math.floor(Math.random() * TANK_EVENTS.length)];
+            this.activeEvent = { ...ev, timeLeft: ev.duration };
+            this.eventCoinTimer = 0.4;
+            this.env.setEventMood(ev.id);
+            sound.playEventAlert();
+            if (this.cb.onTip) {
+              this.cb.onTip(`${ev.title} ${ev.desc}`, 4200);
+            }
+          }
+        }
         if (this.timeLeft <= 0) {
           this.spawnBoss();
         }
@@ -1125,6 +1194,9 @@ export class ShrimpSurvivorGame {
     }
 
     this.env.update(dt, this.time, this.mode === 'captured' ? 3.0 : fwdSpeed);
+    if (this.activeEvent && this.activeEvent.id === 'blackout') {
+      this.env.setPlayerLightPos(this.pos);
+    }
 
     // Update Capture Mode
     if (this.mode === 'captured' && this.captureState) {
@@ -1133,7 +1205,7 @@ export class ShrimpSurvivorGame {
       if (cs.hoistSlowTimer > 0) cs.hoistSlowTimer -= dt;
 
       cs.hoistProgress = Math.min(100, cs.hoistProgress + cs.hoistSpeed * slow * dt);
-      const decay = Math.max(5.2, 12.5 - (this.upgrades.frenzy_tail || 0) * 1.6);
+      const decay = Math.max(5.2, (cs.isNet ? 15.5 : 12.5) - (this.upgrades.frenzy_tail || 0) * 1.6);
       cs.escapeProgress = Math.max(0, cs.escapeProgress - decay * dt);
 
       // Continuous squeeze damage while trapped inside the net / hand / tongs
@@ -1201,6 +1273,8 @@ export class ShrimpSurvivorGame {
       this.speed *
       (this.dashTimer > 0 ? 1.85 : 1.0) *
       (this.speedBoostTimer > 0 ? 1.38 : 1.0) *
+      (this.starTimer > 0 ? 1.42 : 1.0) *
+      (this.activeEvent && this.activeEvent.id === 'aerator_surge' ? 1.15 : 1.0) *
       (this.slowTimer > 0 ? 0.52 : 1.0) *
       (this.stunTimer > 0 ? 0.18 : 1.0);
     if (this.stunTimer > 0) {
@@ -1209,8 +1283,9 @@ export class ShrimpSurvivorGame {
     this.vel.x = THREE.MathUtils.lerp(this.vel.x, ix * moveSpd, Math.min(1, dt * 13));
     this.vel.y = THREE.MathUtils.lerp(this.vel.y, iy * moveSpd, Math.min(1, dt * 13));
 
+    const aeratorPush = this.activeEvent && this.activeEvent.id === 'aerator_surge' ? 2.35 * dt : 0;
     this.pos.x = THREE.MathUtils.clamp(this.pos.x + this.vel.x * dt, BOUNDS.minX, BOUNDS.maxX);
-    this.pos.y = THREE.MathUtils.clamp(this.pos.y + this.vel.y * dt, BOUNDS.minY, BOUNDS.maxY);
+    this.pos.y = THREE.MathUtils.clamp(this.pos.y + this.vel.y * dt + aeratorPush, BOUNDS.minY, BOUNDS.maxY);
 
     // Animate player shrimp
     if (this.playerMesh) {
@@ -1257,7 +1332,8 @@ export class ShrimpSurvivorGame {
 
     // Spawners
     if (!this.boss) {
-      this.spawnTimer -= dt;
+      const tourMult = this.activeEvent && this.activeEvent.id === 'tour_group' ? 1.45 : 1.0;
+      if (this.freezeTimer <= 0) this.spawnTimer -= dt * tourMult;
       if (this.spawnTimer <= 0) {
         const progress = 1 - this.timeLeft / this.stage.duration;
         const [startInt, endInt] = this.stage.spawnInterval;
@@ -1290,7 +1366,7 @@ export class ShrimpSurvivorGame {
         }
       }
 
-      this.bossAttackTimer -= dt;
+      if (this.freezeTimer <= 0) this.bossAttackTimer -= dt;
       if (this.bossAttackTimer <= 0) {
         this.bossAttackTimer = this.boss.attackInterval;
         const picks = this.stage.hazards;
@@ -1318,10 +1394,18 @@ export class ShrimpSurvivorGame {
       }
     }
 
-    this.collectibleTimer -= dt;
+    const floodMult = this.activeEvent && this.activeEvent.id === 'water_change' ? 2.6 : 1.0;
+    this.collectibleTimer -= dt * floodMult;
     if (this.collectibleTimer <= 0) {
       this.collectibleTimer = 0.72 + Math.random() * 0.45;
       this.spawnCollectible(Math.random() < 0.68 ? 'xp' : 'coin');
+    }
+
+    this.powerupTimer -= dt;
+    if (this.powerupTimer <= 0) {
+      this.powerupTimer = 13 + Math.random() * 5;
+      const pu = POWERUPS[Math.floor(Math.random() * POWERUPS.length)];
+      this.spawnCollectible(pu.id);
     }
 
     this.healTimer -= dt;
@@ -1354,10 +1438,23 @@ export class ShrimpSurvivorGame {
 
   updateHazards(dt) {
     const playerR = 0.52 * this.hitboxScale;
+    const frozen = this.freezeTimer > 0;
 
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
       if (h.state === 'captured_tool') continue;
+
+      // Time-freeze powerup freezes all hazards, and star powerup smashes them on contact!
+      if (this.starTimer > 0 && Math.abs((h.mesh ? h.mesh.position.z : 0) - this.pos.z) < 1.8) {
+        const sd = Math.hypot((h.isOncoming ? h.mesh.position.x : h.targetX) - this.pos.x, (h.isOncoming ? h.mesh.position.y : h.targetY) - this.pos.y);
+        if (sd < h.radius + playerR + 0.35) {
+          this.destroyHazard(i, true);
+          this.floatText(this.pos, '⚡ 撞碎! +10XP', 'dodge');
+          if (this.boss) this.damageBoss(25);
+          continue;
+        }
+      }
+      if (frozen) continue;
 
       if (h.isOncoming) {
         h.mesh.position.z += h.speed * dt;
@@ -1729,7 +1826,7 @@ export class ShrimpSurvivorGame {
   }
 
   updateCollectibles(dt, fwdSpeed) {
-    const magnetR = 2.6 * (1 + (this.upgrades.magnet || 0) * 0.45);
+    const magnetR = 2.6 * (1 + (this.upgrades.magnet || 0) * 0.45) * (this.magnetBoostTimer > 0 ? 3.5 : 1.0);
     for (let i = this.collectibles.length - 1; i >= 0; i--) {
       const c = this.collectibles[i];
       c.mesh.rotation.y += dt * 3.0;
@@ -1758,6 +1855,29 @@ export class ShrimpSurvivorGame {
         } else if (c.type === 'counter' && this.boss) {
           this.spawnBeamFX(this.pos, this.boss.mesh.position, 0xffea55);
           this.damageBoss(115 + (this.level - 1) * 14);
+        } else if (c.type === 'power_star') {
+          this.starTimer = 4.5;
+          this.invulnTimer = Math.max(this.invulnTimer, 4.5);
+          sound.playPowerup('power_star');
+          this.spawnRingFX(this.pos, 0xffe033, 5.2, 0.48);
+          this.floatText(this.pos, '⚡ 狂暴無敵 4.5s!', 'dodge');
+        } else if (c.type === 'power_freeze') {
+          this.freezeTimer = 3.8;
+          sound.playPowerup('power_freeze');
+          this.spawnRingFX(this.pos, 0x8ef6ff, 6.2, 0.55);
+          this.floatText(this.pos, '❄️ 全場凍結 3.8s!', 'shield');
+        } else if (c.type === 'power_magnet') {
+          this.magnetBoostTimer = 6.0;
+          this.magnetizeAllCollectibles();
+          sound.playPowerup('power_magnet');
+          this.spawnRingFX(this.pos, 0x38e8ff, 5.5, 0.45);
+          this.floatText(this.pos, '🧲 全場磁吸 6s!', 'xp');
+        } else if (c.type === 'power_garlic') {
+          this.garlicTimer = 6.0;
+          this.garlicTick = 0.1;
+          sound.playPowerup('power_garlic');
+          this.spawnRingFX(this.pos, 0x4df0a0, 5.2, 0.45);
+          this.floatText(this.pos, '🧄 蒜泥護身 6s!', 'heal');
         }
         this.worldGroup.remove(c.mesh);
         this.collectibles.splice(i, 1);
@@ -1877,6 +1997,15 @@ export class ShrimpSurvivorGame {
       allyCd: this.allyCd,
       allyCdMax: this.allyCdMax,
       upgrades: this.upgrades,
+      activeBuffs: [
+        this.starTimer > 0 ? { icon: '⚡', label: `${this.starTimer.toFixed(1)}s` } : null,
+        this.freezeTimer > 0 ? { icon: '❄️', label: `${this.freezeTimer.toFixed(1)}s` } : null,
+        this.garlicTimer > 0 ? { icon: '🧄', label: `${this.garlicTimer.toFixed(1)}s` } : null,
+        this.magnetBoostTimer > 0 ? { icon: '🧲', label: `${this.magnetBoostTimer.toFixed(1)}s` } : null,
+        this.burnTimer > 0 ? { icon: '🔥', label: '灼燒' } : null,
+        this.slowTimer > 0 ? { icon: '🧂', label: '減速' } : null,
+      ].filter(Boolean),
+      activeEvent: this.activeEvent ? { title: this.activeEvent.title, desc: this.activeEvent.desc, timeLeft: Math.ceil(this.activeEvent.timeLeft) } : null,
       boss: this.boss ? { name: this.boss.name, hp: this.boss.hp, maxHp: this.boss.maxHp } : null,
       isCaptured: this.mode === 'captured',
     });

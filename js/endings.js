@@ -17,6 +17,7 @@ function drawCartoonShrimp(ctx, x, y, opts = {}) {
     umbrella = false,
     mug = false,
     sweat = false,
+    accessory = 'none',
     t = 0,
   } = opts;
 
@@ -101,8 +102,42 @@ function drawCartoonShrimp(ctx, x, y, opts = {}) {
     ctx.strokeRect(-16, -42, 34, 62);
   }
 
+  // Cape drawn behind head when equipped
+  if (accessory === 'cape') {
+    ctx.save();
+    ctx.fillStyle = '#e62e3d';
+    ctx.beginPath();
+    ctx.moveTo(-26, -24);
+    ctx.quadraticCurveTo(32, -56 + Math.sin(t * 7) * 10, 88, -32 + Math.sin(t * 7) * 14);
+    ctx.lineTo(74, -4 + Math.sin(t * 7) * 10);
+    ctx.quadraticCurveTo(18, -14, -22, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffd447';
+    ctx.beginPath();
+    ctx.arc(-26, -18, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Floatie ring around waist when equipped
+  if (accessory === 'floatie') {
+    ctx.save();
+    ctx.strokeStyle = '#ffd447';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.ellipse(26, 2, 22, 34, 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#fff5c0';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(24, -6, 16, 22, 0.2, Math.PI, Math.PI * 1.7);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Face
-  if (sunglasses) {
+  if (sunglasses || accessory === 'sunglasses') {
     ctx.fillStyle = '#111';
     ctx.fillRect(-84, -30, 26, 17);
     ctx.fillRect(-52, -30, 24, 17);
@@ -253,6 +288,53 @@ function drawCartoonShrimp(ctx, x, y, opts = {}) {
     ctx.restore();
   }
 
+  // Equipped headgear cosmetic
+  if (accessory === 'straw_hat') {
+    ctx.save();
+    ctx.translate(-52, -46);
+    ctx.rotate(-0.12);
+    ctx.fillStyle = '#f4cf6b';
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 44, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 4, 26, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = '#e63946';
+    ctx.fillRect(-26, -2, 52, 7);
+    ctx.restore();
+  } else if (accessory === 'headband') {
+    ctx.save();
+    ctx.strokeStyle = '#ff2e43';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(-84, -36);
+    ctx.quadraticCurveTo(-50, -44, -18, -32);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-20, -33);
+    ctx.lineTo(14, -48 + Math.sin(t * 8) * 6);
+    ctx.moveTo(-18, -31);
+    ctx.lineTo(18, -30 + Math.cos(t * 8) * 6);
+    ctx.stroke();
+    ctx.restore();
+  } else if (accessory === 'chef_hat') {
+    ctx.save();
+    ctx.translate(-50, -48);
+    ctx.rotate(-0.08);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-24, -12, 48, 22);
+    ctx.beginPath();
+    ctx.arc(-16, -20, 16, 0, Math.PI * 2);
+    ctx.arc(0, -28, 19, 0, Math.PI * 2);
+    ctx.arc(16, -20, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d5e3ec';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-24, -12, 48, 22);
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -290,13 +372,15 @@ export class EndingScenePlayer {
     this.ctx = canvas.getContext('2d');
     this.rafId = 0;
     this.endingId = 'grilled';
+    this.accessoryId = 'none';
     this.startTime = 0;
     this.particles = [];
   }
 
-  start(endingId = 'grilled') {
+  start(endingId = 'grilled', accessoryId = 'none') {
     this.stop();
     this.endingId = endingId;
+    this.accessoryId = accessoryId || 'none';
     this.startTime = performance.now();
     this.particles = Array.from({ length: 42 }, () => ({
       x: Math.random() * this.canvas.width,
@@ -394,6 +478,7 @@ export class EndingScenePlayer {
       stripe: '#a8230a',
       sunglasses: true,
       sweat: true,
+      accessory: this.accessoryId,
       t,
     });
 
@@ -445,6 +530,7 @@ export class EndingScenePlayer {
       towel: true,
       sweat: true,
       tears: true,
+      accessory: this.accessoryId,
       t,
     });
 
@@ -514,6 +600,7 @@ export class EndingScenePlayer {
       stripe: '#d63031',
       umbrella: true,
       tears: true,
+      accessory: this.accessoryId,
       t,
     });
 
@@ -570,6 +657,7 @@ export class EndingScenePlayer {
       color: '#ff8a65',
       stripe: '#e65100',
       blush: true,
+      accessory: this.accessoryId,
       t,
     });
 
@@ -628,6 +716,7 @@ export class EndingScenePlayer {
       spiralEyes: true,
       blush: true,
       mug: true,
+      accessory: this.accessoryId,
       t,
     });
 
@@ -663,6 +752,7 @@ export class EndingScenePlayer {
       rot: -0.14,
       golden: true,
       sunglasses: true,
+      accessory: this.accessoryId,
       t,
     });
 
@@ -721,6 +811,7 @@ export class EndingScenePlayer {
       stripe: '#8c2d00',
       basil: true,
       blush: true,
+      accessory: this.accessoryId,
       t,
     });
 
@@ -776,6 +867,7 @@ export class EndingScenePlayer {
       stripe: '#e84118',
       noriBelt: true,
       sweat: true,
+      accessory: this.accessoryId,
       t,
     });
 

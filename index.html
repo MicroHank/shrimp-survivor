@@ -77,6 +77,11 @@
           <span class="nav-label">選擇蝦種</span>
           <span class="nav-badge" id="shrimp-count-badge">2/5</span>
         </button>
+        <button class="nav-card-btn" data-open-modal="cosmetic-modal">
+          <span class="nav-icon">👒</span>
+          <span class="nav-label">搞笑造型</span>
+          <span class="nav-badge" id="cosmetic-count-badge">2/7</span>
+        </button>
         <button class="nav-card-btn" data-open-modal="meta-modal">
           <span class="nav-icon">💪</span>
           <span class="nav-label">局外訓練營</span>
@@ -145,6 +150,9 @@
 
       <!-- Contextual Live Player Tip Banner -->
       <div id="game-tip-banner" class="game-tip-banner hidden"></div>
+
+      <!-- Active Tank Random Event Banner -->
+      <div id="event-banner" class="event-banner hidden"></div>
 
       <!-- Top Right: Coins & Controls -->
       <div class="hud-top-right">
@@ -259,6 +267,21 @@
           </div>
         </div>
         <div id="shrimp-grid" class="shrimp-grid"></div>
+      </div>
+    </div>
+
+    <!-- Cosmetic Accessories Modal -->
+    <div id="cosmetic-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <h2>👒 搞笑造型 / 配件衣櫃</h2>
+          <div class="modal-header-right">
+            <span class="coin-pill mini"><span>🪙</span><span id="cosmetic-modal-coins">0</span></span>
+            <button class="close-btn" data-close-modal="cosmetic-modal">✕</button>
+          </div>
+        </div>
+        <p class="modal-desc">裝備的配件會即時顯示在 3D 蝦子身上，連被做成料理結局時也會戴著喔！</p>
+        <div id="cosmetic-grid" class="cosmetic-grid"></div>
       </div>
     </div>
 

@@ -75,7 +75,7 @@ const SPECIES_STYLES = {
   },
 };
 
-export function createShrimpMesh(speciesId = 'white', scale = 1.0) {
+export function createShrimpMesh(speciesId = 'white', scale = 1.0, accessoryId = 'none') {
   const style = SPECIES_STYLES[speciesId] || SPECIES_STYLES.white;
   const root = new THREE.Group();
   root.scale.setScalar(scale);
@@ -272,23 +272,123 @@ export function createShrimpMesh(speciesId = 'white', scale = 1.0) {
     }
   }
 
+  // Equipped hilarious 3D cosmetic accessory
+  let capeMesh = null;
+  if (accessoryId === 'sunglasses') {
+    const shadeMat = new THREE.MeshStandardMaterial({ color: 0x11151c, metalness: 0.72, roughness: 0.15 });
+    [-0.36, 0.36].forEach((lx) => {
+      const lens = new THREE.Mesh(SHARED_GEO.box, shadeMat);
+      lens.scale.set(0.32, 0.2, 0.08);
+      lens.position.set(lx, 0.41, -1.27);
+      root.add(lens);
+      const glint = new THREE.Mesh(SHARED_GEO.box, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      glint.scale.set(0.11, 0.04, 0.09);
+      glint.position.set(lx - 0.07, 0.46, -1.28);
+      root.add(glint);
+    });
+    const bridge = new THREE.Mesh(SHARED_GEO.box, shadeMat);
+    bridge.scale.set(0.28, 0.05, 0.07);
+    bridge.position.set(0, 0.43, -1.27);
+    root.add(bridge);
+  } else if (accessoryId === 'straw_hat') {
+    const strawMat = new THREE.MeshStandardMaterial({ color: 0xf4cf6b, roughness: 0.85 });
+    const brim = new THREE.Mesh(SHARED_GEO.cyl, strawMat);
+    brim.scale.set(0.86, 0.06, 0.86);
+    brim.position.set(0, 0.54, -0.58);
+    root.add(brim);
+    const dome = new THREE.Mesh(SHARED_GEO.sphere, strawMat);
+    dome.scale.set(0.46, 0.32, 0.46);
+    dome.position.set(0, 0.65, -0.58);
+    root.add(dome);
+    const ribbon = new THREE.Mesh(SHARED_GEO.torus, new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.5 }));
+    ribbon.scale.set(0.46, 0.46, 0.6);
+    ribbon.rotation.x = Math.PI * 0.5;
+    ribbon.position.set(0, 0.59, -0.58);
+    root.add(ribbon);
+  } else if (accessoryId === 'headband') {
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0xff2e43, emissive: 0x550812, roughness: 0.45 });
+    const band = new THREE.Mesh(SHARED_GEO.torus, bandMat);
+    band.scale.set(0.56, 0.48, 0.9);
+    band.position.set(0, 0.16, -0.78);
+    band.rotation.x = Math.PI * 0.12;
+    root.add(band);
+    [-0.22, 0.22].forEach((tx, ti) => {
+      const tail = new THREE.Mesh(SHARED_GEO.box, bandMat);
+      tail.scale.set(0.11, 0.04, 0.65);
+      tail.position.set(tx, 0.5 + ti * 0.06, -0.2);
+      tail.rotation.y = tx * 1.1;
+      root.add(tail);
+    });
+  } else if (accessoryId === 'chef_hat') {
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+    const band = new THREE.Mesh(SHARED_GEO.cyl, hatMat);
+    band.scale.set(0.44, 0.32, 0.44);
+    band.position.set(0, 0.62, -0.58);
+    root.add(band);
+    const puff = new THREE.Mesh(SHARED_GEO.sphere, hatMat);
+    puff.scale.set(0.56, 0.46, 0.56);
+    puff.position.set(0, 0.96, -0.58);
+    root.add(puff);
+  } else if (accessoryId === 'floatie') {
+    const ringMat = new THREE.MeshStandardMaterial({ color: 0xffd447, roughness: 0.32, emissive: 0x443300, emissiveIntensity: 0.2 });
+    const floatie = new THREE.Mesh(SHARED_GEO.torus, ringMat);
+    floatie.scale.set(0.76, 0.64, 1.55);
+    floatie.position.set(0, 0.02, 0.16);
+    root.add(floatie);
+    const duckHead = new THREE.Mesh(SHARED_GEO.lowSphere, ringMat);
+    duckHead.scale.setScalar(0.22);
+    duckHead.position.set(0, 0.16, -0.58);
+    root.add(duckHead);
+    const beak = new THREE.Mesh(SHARED_GEO.cone, new THREE.MeshStandardMaterial({ color: 0xff7b00 }));
+    beak.scale.set(0.1, 0.22, 0.1);
+    beak.rotation.x = -Math.PI * 0.5;
+    beak.position.set(0, 0.14, -0.82);
+    root.add(beak);
+  } else if (accessoryId === 'cape') {
+    const capeMat = new THREE.MeshStandardMaterial({
+      color: 0xe62e3d,
+      emissive: 0x4d060e,
+      emissiveIntensity: 0.3,
+      roughness: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const capePivot = new THREE.Group();
+    capePivot.position.set(0, 0.46, -0.22);
+    const cloth = new THREE.Mesh(SHARED_GEO.box, capeMat);
+    cloth.scale.set(0.92, 0.06, 1.75);
+    cloth.position.set(0, 0.04, 0.85);
+    capePivot.add(cloth);
+    const clasp = new THREE.Mesh(SHARED_GEO.lowSphere, new THREE.MeshStandardMaterial({ color: 0xffd447, metalness: 0.8 }));
+    clasp.scale.setScalar(0.14);
+    capePivot.add(clasp);
+    root.add(capePivot);
+    capeMesh = capePivot;
+  }
+
   root.userData = {
     speciesId,
+    accessoryId,
     segments,
     tailPivot,
     legs,
     antennae,
     bodyMat,
     stripeMat,
+    capeMesh,
   };
   return root;
 }
 
 export function animateShrimp(mesh, time, speedFactor = 1.0, wiggleAmt = 0) {
-  const { segments, tailPivot, legs, antennae } = mesh.userData;
+  const { segments, tailPivot, legs, antennae, capeMesh } = mesh.userData;
   if (!segments) return;
   const freq = (wiggleAmt > 0 ? 28 : 9) * Math.max(0.7, speedFactor);
   const amp = wiggleAmt > 0 ? 0.36 : 0.08 + 0.04 * speedFactor;
+
+  if (capeMesh) {
+    capeMesh.rotation.x = 0.14 + Math.sin(time * (freq * 1.15)) * 0.18;
+    capeMesh.rotation.z = Math.cos(time * (freq * 0.7)) * 0.08;
+  }
 
   segments.forEach((seg, idx) => {
     if (wiggleAmt > 0) {
@@ -957,6 +1057,96 @@ export function createCollectibleMesh(type) {
     halo2.scale.set(0.85, 0.85, 0.85);
     halo2.rotation.y = Math.PI * 0.5;
     g.add(halo2);
+  } else if (type === 'power_star') {
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.48, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xffe033,
+        emissive: 0xff55cc,
+        emissiveIntensity: 0.95,
+        metalness: 0.4,
+        roughness: 0.15,
+      })
+    );
+    g.add(core);
+    const ring = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0xff66dd })
+    );
+    ring.scale.set(0.82, 0.82, 0.7);
+    ring.rotation.x = Math.PI * 0.3;
+    g.add(ring);
+  } else if (type === 'power_freeze') {
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.5, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0x9ef6ff,
+        emissive: 0x00bfff,
+        emissiveIntensity: 0.9,
+        transparent: true,
+        opacity: 0.88,
+        roughness: 0.1,
+      })
+    );
+    crystal.scale.set(0.85, 1.15, 0.85);
+    g.add(crystal);
+    const ring = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0xd9fbff })
+    );
+    ring.scale.set(0.78, 0.78, 0.6);
+    g.add(ring);
+  } else if (type === 'power_magnet') {
+    const redMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b47,
+      emissive: 0x660b14,
+      emissiveIntensity: 0.6,
+      metalness: 0.45,
+      roughness: 0.3,
+    });
+    const tipMat = new THREE.MeshStandardMaterial({ color: 0xe6eef5, metalness: 0.85, roughness: 0.2 });
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.11, 8, 18, Math.PI), redMat);
+    arc.rotation.z = Math.PI;
+    arc.position.y = 0.08;
+    g.add(arc);
+    [-0.36, 0.36].forEach((tx) => {
+      const tip = new THREE.Mesh(SHARED_GEO.box, tipMat);
+      tip.scale.set(0.22, 0.24, 0.22);
+      tip.position.set(tx, 0.18, 0);
+      g.add(tip);
+    });
+    const aura = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.78 })
+    );
+    aura.scale.set(0.82, 0.82, 0.5);
+    g.add(aura);
+  } else if (type === 'power_garlic') {
+    const bulb = new THREE.Mesh(
+      SHARED_GEO.sphere,
+      new THREE.MeshStandardMaterial({
+        color: 0xfff8e7,
+        emissive: 0xffe082,
+        emissiveIntensity: 0.55,
+        roughness: 0.4,
+      })
+    );
+    bulb.scale.set(0.46, 0.42, 0.46);
+    g.add(bulb);
+    const stem = new THREE.Mesh(
+      SHARED_GEO.cone,
+      new THREE.MeshStandardMaterial({ color: 0x4df0a0, emissive: 0x108040 })
+    );
+    stem.scale.set(0.14, 0.48, 0.14);
+    stem.position.set(0, 0.46, 0);
+    g.add(stem);
+    const halo = new THREE.Mesh(
+      SHARED_GEO.torus,
+      new THREE.MeshBasicMaterial({ color: 0x4df0a0 })
+    );
+    halo.scale.set(0.82, 0.82, 0.5);
+    halo.rotation.x = Math.PI * 0.5;
+    g.add(halo);
   }
   return g;
 }
