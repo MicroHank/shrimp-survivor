@@ -856,6 +856,45 @@ export const POWERUPS = [
   { id: 'power_garlic', name: '爆香蒜泥護身符', icon: '🧄', duration: 6.0 },
 ];
 
+export const AI_RIVAL_PROFILES = [
+  { name: '夜市阿強', speciesId: 'white', accessoryId: 'sunglasses', personality: 'dodger' },
+  { name: '爆氣龍蝦哥', speciesId: 'thai', accessoryId: 'headband', personality: 'bully' },
+  { name: '草蝦小美', speciesId: 'tiger', accessoryId: 'straw_hat', personality: 'greedy' },
+  { name: '拳皇大雄', speciesId: 'mantis', accessoryId: 'cape', personality: 'bully' },
+  { name: '水晶網紅蝦', speciesId: 'crystal', accessoryId: 'floatie', personality: 'greedy' },
+  { name: '滑溜阿伯', speciesId: 'white', accessoryId: 'chef_hat', personality: 'dodger' },
+  { name: '熱炒逃犯', speciesId: 'thai', accessoryId: 'sunglasses', personality: 'bully' },
+  { name: '鐵板阿財', speciesId: 'tiger', accessoryId: 'headband', personality: 'dodger' },
+  { name: '醉蝦老王', speciesId: 'crystal', accessoryId: 'straw_hat', personality: 'greedy' },
+  { name: '辣油俠', speciesId: 'mantis', accessoryId: 'chef_hat', personality: 'bully' },
+];
+
+export const CHEF_TAUNTS = {
+  lead: [
+    '👨‍🍳 嘿嘿，我看穿你要往那邊游啦！',
+    '👨‍🍳 預判走位！這網你躲不掉！',
+    '👨‍🍳 別跑～前面有網在等你呢！',
+  ],
+  pincer: [
+    '👨‍🍳 左右包夾！左邊辣油、右邊大抄網！',
+    '👨‍🍳 看你往哪逃，今晚加菜就靠你！',
+    '👨‍🍳 夾心餅乾戰術啟動！',
+  ],
+  punish: [
+    '👨‍🍳 哈！技能冷卻了吧？輪到我出手！',
+    '👨‍🍳 沒技能了還敢這麼囂張！',
+    '👨‍🍳 抓到空窗期！下網啦！',
+  ],
+  sweep: [
+    '👨‍🍳 魚缸大掃除！整排蝦子打包帶走！',
+    '👨‍🍳 紅蟳幫手出動，幫我夾一隻起來！',
+  ],
+  final: [
+    '👨‍🍳 最後決賽圈！開大火全部撈光！',
+    '👨‍🍳 剩下的通通變招牌菜啦！',
+  ],
+};
+
 export function getAccessoryById(id) {
   return ACCESSORIES.find((a) => a.id === id) || ACCESSORIES[0];
 }

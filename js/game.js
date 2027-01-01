@@ -1,6 +1,9 @@
 // Core 3D game engine for 我是一隻倖存蝦
 import * as THREE from 'three';
 import {
+  AI_RIVAL_PROFILES,
+  CHEF_TAUNTS,
+  ENDINGS,
   HAZARD_NAMES,
   POWERUPS,
   ROGUELIKE_UPGRADES,
@@ -23,7 +26,7 @@ import {
 } from './models.js';
 import { TankEnvironment } from './environment.js';
 import { sound } from './audio.js';
-import { addCoins, getSave, markStageCleared, recordRunStats, unlockEnding } from './storage.js';
+import { addCoins, getSave, markStageCleared, recordBattleResult, recordRunStats, unlockEnding } from './storage.js';
 
 const BOUNDS = { minX: -5.4, maxX: 5.4, minY: 0.85, maxY: 5.05 };
 
@@ -171,6 +174,16 @@ export class ShrimpSurvivorGame {
     this.boss = null;
     this.captureState = null;
 
+    // Battle Royale (AI vs AI + Smart Chef AI) state
+    this.runMode = 'campaign';
+    this.aiRivals = [];
+    this.battleTotal = 8;
+    this.battleKills = 0;
+    this.suddenDeath = false;
+    this.chefAiTimer = 3.8;
+    this.chefPunishCd = 0;
+    this.chefPunishDelay = 0;
+
     this.hazards = [];
     this.collectibles = [];
     this.allies = [];
@@ -193,11 +206,13 @@ export class ShrimpSurvivorGame {
     this.collectibles = [];
     this.allies = [];
     this.npcShrimps = [];
+    this.aiRivals = [];
     this.bgCaptures = [];
     this.fxRings = [];
     this.beams = [];
     this.decoys = [];
     this.boss = null;
+    if (this.cb.onRivalTags) this.cb.onRivalTags([]);
   }
 
   initNpcShrimps(count = 8) {
@@ -299,14 +314,30 @@ export class ShrimpSurvivorGame {
     }
   }
 
-  startRun(stageIdx = getSave().selectedStage) {
+  startRun(stageIdx = getSave().selectedStage, runMode = getSave().gameMode || 'campaign') {
     getSave().selectedStage = stageIdx;
     this.clearWorld();
     this.resetRunState();
+    this.runMode = runMode === 'battle' ? 'battle' : 'campaign';
     this.env.applyStagePalette(this.stage.palette, this.stageIdx);
     this.env.setBossMood(false);
     this.rebuildPlayerMesh(this.shrimp.id);
-    this.initNpcShrimps(8);
+
+    if (this.runMode === 'battle') {
+      this.npcShrimps = [];
+      this.initAiRivals(7);
+      this.battleTotal = this.aiRivals.length + 1;
+      this.battleKills = 0;
+      this.suddenDeath = false;
+      this.chefAiTimer = 3.6;
+      this.chefPunishCd = 0;
+      this.chefPunishDelay = 0;
+      this.timeLeft = 0;
+    } else {
+      this.initNpcShrimps(8);
+      if (this.cb.onRivalTags) this.cb.onRivalTags([]);
+    }
+
     this.bgCaptureTimer = 4.5;
     this.mode = 'playing';
     this.shadowDisc.visible = true;
@@ -315,7 +346,12 @@ export class ShrimpSurvivorGame {
     sound.setBgmTrack('play', { stageIdx: this.stageIdx, enraged: false });
     this.cb.onScreenFx('');
     if (this.cb.onTip) {
-      this.cb.onTip('💡 躲開紅圈與捕具拿經驗升級，撐到倒數歸零擊敗 Boss 過關！', 5200);
+      this.cb.onTip(
+        this.runMode === 'battle'
+          ? '⚔️ 8蝦大逃殺開戰！撞飛對手推進紅圈，小心智慧主廚預判包夾，活到最後吃雞！'
+          : '💡 躲開紅圈與捕具拿經驗升級，撐到倒數歸零擊敗 Boss 過關！',
+        5400
+      );
     }
     this.pushHud();
 
@@ -521,6 +557,7 @@ export class ShrimpSurvivorGame {
       this.dashTimer = 0.55;
       this.invulnTimer = Math.max(this.invulnTimer, 1.35);
       this.spawnRingFX(this.pos, 0x62f2ff, 4.0, 0.38);
+      this.pushRivals(this.pos, 3.6, 8.5, 8);
       this.floatText(this.pos, '尾扇噴射！', 'dodge');
       if (this.mode === 'captured') {
         this.captureState.hoistSlowTimer = Math.max(this.captureState.hoistSlowTimer, 1.0);
@@ -530,6 +567,7 @@ export class ShrimpSurvivorGame {
       this.spawnRingFX(this.pos, 0x2e9dff, 6.2, 0.48);
       this.shakeAmt = 0.45;
       this.repelHazards(6.2);
+      this.pushRivals(this.pos, 6.2, 13.5, 20);
       if (this.boss) this.damageBoss(160 * powerMult);
       this.floatText(this.pos, '雙螯反夾！', 'boss');
       if (this.mode === 'captured') {
@@ -549,6 +587,7 @@ export class ShrimpSurvivorGame {
       this.spawnRingFX(this.pos, 0x36f5c9, 7.5, 0.5);
       this.shakeAmt = 0.72;
       this.repelHazards(8.0);
+      this.pushRivals(this.pos, 7.8, 16.5, 28);
       if (this.boss) this.damageBoss(240 * powerMult);
       this.floatText(this.pos, '空蝕音爆拳！', 'boss');
       if (this.mode === 'captured') {
@@ -557,11 +596,18 @@ export class ShrimpSurvivorGame {
     } else if (id === 'crystal') {
       this.spawnAllies(8, true);
       this.magnetizeAllCollectibles();
+      this.pushRivals(this.pos, 5.4, 11.0, 12);
       this.floatText(this.pos, '百蝦大暴走！', 'ally');
       if (this.mode === 'captured') {
         this.captureState.hoistSlowTimer = Math.max(this.captureState.hoistSlowTimer, 2.2);
         this.addEscapeProgress(72 * powerMult);
       }
+    }
+
+    // Smart Chef AI punishes skill cooldown window in Battle Mode!
+    if (this.runMode === 'battle' && this.mode === 'playing' && this.chefPunishCd <= 0) {
+      this.chefPunishCd = 11.0;
+      this.chefPunishDelay = 0.6;
     }
 
     // Static shock synergy
@@ -623,6 +669,7 @@ export class ShrimpSurvivorGame {
     const lv = this.upgrades.static_shock || 0;
     this.spawnRingFX(this.pos, 0xffe566, 6.4, 0.36);
     this.repelHazards(5.2 + lv * 0.8);
+    this.pushRivals(this.pos, 5.5 + lv * 0.7, 12.0, 14 + lv * 5);
     if (this.boss) this.damageBoss(75 + lv * 55);
     this.floatText(this.pos, '⚡ 海鮮電擊！', 'dodge');
   }
@@ -842,6 +889,16 @@ export class ShrimpSurvivorGame {
     const isNew = unlockEnding(endingId);
     const totalCoins = addCoins(this.runCoins);
     recordRunStats({ distance: this.distance, time: this.runTime, escapes: this.escapesCount });
+
+    let battleMeta = null;
+    if (this.runMode === 'battle') {
+      const aliveRivals = this.aiRivals.filter((a) => a.state !== 'eliminated').length;
+      const rank = aliveRivals + 1;
+      recordBattleResult({ won: false, kills: this.battleKills });
+      battleMeta = { rank, total: this.battleTotal, kills: this.battleKills };
+      if (this.cb.onRivalTags) this.cb.onRivalTags([]);
+    }
+
     sound.setBgmTrack('none');
     sound.playEndingJingle();
     sound.playEndingSfx(endingId);
@@ -850,6 +907,7 @@ export class ShrimpSurvivorGame {
       ending,
       isNew,
       accessoryId: getSave().selectedAccessory || 'none',
+      battleMeta,
       stats: {
         time: Math.floor(this.runTime),
         distance: Math.floor(this.distance),
@@ -857,6 +915,37 @@ export class ShrimpSurvivorGame {
         escapes: this.escapesCount,
         coins: this.runCoins,
         totalCoins,
+      },
+    });
+  }
+
+  triggerBattleVictory() {
+    this.mode = 'victory';
+    this.env.setBossMood(false);
+    this.env.setEventMood(null);
+    this.cb.onScreenFx('');
+    this.cb.onCapture(null);
+    if (this.cb.onRivalTags) this.cb.onRivalTags([]);
+
+    const bonusCoins = Math.round((250 + this.stageIdx * 60 + this.battleKills * 35) * this.coinMult);
+    this.runCoins += bonusCoins;
+    addCoins(this.runCoins);
+    recordBattleResult({ won: true, kills: this.battleKills });
+    recordRunStats({ distance: this.distance, time: this.runTime, escapes: this.escapesCount });
+    sound.setBgmTrack('none');
+    sound.playVictory();
+    this.cb.onVictory({
+      stageName: `${this.stage.name}（AI 大逃殺）`,
+      hasNextStage: false,
+      isBattleWin: true,
+      battleKills: this.battleKills,
+      stats: {
+        time: Math.floor(this.runTime),
+        distance: Math.floor(this.distance),
+        dodges: this.dodges,
+        escapes: this.escapesCount,
+        bonusCoins,
+        coins: this.runCoins,
       },
     });
   }
@@ -935,14 +1024,7 @@ export class ShrimpSurvivorGame {
   }
 
   // --- Hazards & Collectibles ---
-  spawnHazard(forcedKind = null) {
-    const list = this.stage.hazards;
-    let kind = forcedKind || list[Math.floor(Math.random() * list.length)];
-    // Occasionally make scoop_net sweep horizontally along Z
-    if (!forcedKind && kind === 'scoop_net' && Math.random() < 0.28) {
-      kind = 'sweeping_net';
-    }
-
+  spawnHazardAt(kind, tx, ty, telegraphOverride = null) {
     const isOncoming =
       kind === 'sweeping_net' ||
       kind === 'ice_cube' ||
@@ -950,20 +1032,15 @@ export class ShrimpSurvivorGame {
       kind === 'soy_cloud' ||
       kind === 'crab_ambush';
     const isDamageBomb = kind === 'salt_bomb' || kind === 'chili_oil' || kind === 'heater_rod';
-    const aimPlayer = this.stealthTimer <= 0 && Math.random() < 0.62;
-    const tx = aimPlayer
-      ? THREE.MathUtils.clamp(this.pos.x + (Math.random() - 0.5) * 1.9, BOUNDS.minX + 0.6, BOUNDS.maxX - 0.6)
-      : BOUNDS.minX + 0.7 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.4);
-    const ty = aimPlayer
-      ? THREE.MathUtils.clamp(this.pos.y + (Math.random() - 0.5) * 1.5, BOUNDS.minY + 0.3, BOUNDS.maxY - 0.3)
-      : BOUNDS.minY + 0.4 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.8);
+    const cx = THREE.MathUtils.clamp(tx, BOUNDS.minX + 0.5, BOUNDS.maxX - 0.5);
+    const cy = THREE.MathUtils.clamp(ty, BOUNDS.minY + 0.25, BOUNDS.maxY - 0.25);
 
     const mesh = createHazardMesh(kind);
     const radius = mesh.userData.radius || 1.1;
     const dangerSenseBonus = (this.upgrades.danger_sense || 0) * 0.35;
 
     if (isOncoming) {
-      mesh.position.set(tx, ty, -36);
+      mesh.position.set(cx, cy, -36);
       this.worldGroup.add(mesh);
       const spdMult =
         kind === 'ice_cube' ? 0.92 :
@@ -975,9 +1052,9 @@ export class ShrimpSurvivorGame {
         mesh,
         ring: null,
         isOncoming: true,
-        targetX: tx,
-        targetY: ty,
-        baseX: tx,
+        targetX: cx,
+        targetY: cy,
+        baseX: cx,
         phase: Math.random() * Math.PI * 2,
         radius,
         speed: this.stage.forwardSpeed * spdMult,
@@ -986,35 +1063,56 @@ export class ShrimpSurvivorGame {
       });
     } else {
       const ring = createWarningRing(radius, isDamageBomb ? 0xffaa22 : 0xff3b47);
-      ring.position.set(tx, ty, 0);
+      ring.position.set(cx, cy, 0);
       this.worldGroup.add(ring);
 
-      mesh.position.set(tx, 9.5, 0);
+      mesh.position.set(cx, 9.5, 0);
       this.worldGroup.add(mesh);
       sound.playDangerPing();
       if (!isDamageBomb) {
-        this.env.triggerHumanAction(tx, 0, 'scoop', 1.5);
-        this.env.spawnSurfaceRipple(tx, 0, 0xffd1d6);
+        this.env.triggerHumanAction(cx, 0, 'scoop', 1.5);
+        this.env.spawnSurfaceRipple(cx, 0, 0xffd1d6);
       } else {
-        this.env.spawnSurfaceRipple(tx, 0, 0xffe08a);
+        this.env.spawnSurfaceRipple(cx, 0, 0xffe08a);
       }
 
+      const t = telegraphOverride !== null
+        ? telegraphOverride
+        : Math.max(0.46, 1.14 - this.stageIdx * 0.068) + dangerSenseBonus;
       this.hazards.push({
         kind,
         mesh,
         ring,
         isOncoming: false,
         isDamageBomb,
-        targetX: tx,
-        targetY: ty,
+        targetX: cx,
+        targetY: cy,
         radius,
         state: 'telegraph',
-        timer: Math.max(0.46, 1.14 - this.stageIdx * 0.068) + dangerSenseBonus,
-        maxTimer: Math.max(0.46, 1.14 - this.stageIdx * 0.068) + dangerSenseBonus,
+        timer: t,
+        maxTimer: t,
         holdTimer: 0.36,
         dodged: false,
       });
     }
+  }
+
+  spawnHazard(forcedKind = null) {
+    const list = this.stage.hazards;
+    let kind = forcedKind || list[Math.floor(Math.random() * list.length)];
+    if (!forcedKind && kind === 'scoop_net' && Math.random() < 0.28) {
+      kind = 'sweeping_net';
+    }
+
+    const aimPlayer = this.stealthTimer <= 0 && Math.random() < 0.62;
+    const tx = aimPlayer
+      ? THREE.MathUtils.clamp(this.pos.x + (Math.random() - 0.5) * 1.9, BOUNDS.minX + 0.6, BOUNDS.maxX - 0.6)
+      : BOUNDS.minX + 0.7 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.4);
+    const ty = aimPlayer
+      ? THREE.MathUtils.clamp(this.pos.y + (Math.random() - 0.5) * 1.5, BOUNDS.minY + 0.3, BOUNDS.maxY - 0.3)
+      : BOUNDS.minY + 0.4 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.8);
+
+    this.spawnHazardAt(kind, tx, ty);
   }
 
   destroyHazard(index, reward = false) {
@@ -1114,6 +1212,7 @@ export class ShrimpSurvivorGame {
         this.garlicTick = 0.78;
         this.spawnRingFX(this.pos, 0x4df0a0, 5.4, 0.42);
         this.repelHazards(4.4);
+        this.pushRivals(this.pos, 4.8, 10.5, 10);
         if (this.boss) this.damageBoss(55);
       }
     }
@@ -1157,7 +1256,9 @@ export class ShrimpSurvivorGame {
     if (this.mode === 'playing') {
       this.runTime += dt;
       this.distance += fwdSpeed * dt * 0.65;
-      if (!this.boss) {
+      if (this.runMode === 'battle') {
+        this.updateSmartChefAI(dt);
+      } else if (!this.boss) {
         this.timeLeft = Math.max(0, this.timeLeft - dt);
         // Tank random event lifecycle
         if (this.activeEvent) {
@@ -1326,6 +1427,7 @@ export class ShrimpSurvivorGame {
         this.chiliTimer = Math.max(2.6, 5.2 - lv * 0.55);
         this.spawnRingFX(this.pos, 0xff4757, 4.8 + lv * 0.6, 0.45);
         this.repelHazards(3.8 + lv * 0.65);
+        this.pushRivals(this.pos, 4.5 + lv * 0.6, 10.5, 10 + lv * 4);
         if (this.boss) this.damageBoss(55 + lv * 35);
       }
     }
@@ -1415,7 +1517,7 @@ export class ShrimpSurvivorGame {
     }
 
     this.bgCaptureTimer -= dt;
-    if (this.bgCaptureTimer <= 0) {
+    if (this.bgCaptureTimer <= 0 && this.runMode !== 'battle') {
       this.bgCaptureTimer = 4.5 + Math.random() * 3.0;
       this.startBackgroundCapture();
     }
@@ -1423,8 +1525,12 @@ export class ShrimpSurvivorGame {
     this.updateHazards(dt);
     this.updateCollectibles(dt, fwdSpeed);
     this.updateAllies(dt);
-    this.updateNpcShrimps(dt, fwdSpeed);
-    this.updateBackgroundCaptures(dt);
+    if (this.runMode === 'battle') {
+      this.updateAiRivals(dt);
+    } else {
+      this.updateNpcShrimps(dt, fwdSpeed);
+      this.updateBackgroundCaptures(dt);
+    }
     this.updateEffects(dt);
 
     // Camera follows subtly (elevated lookAt so humans above the water surface stay in view)
@@ -1523,6 +1629,25 @@ export class ShrimpSurvivorGame {
           }
         }
 
+            // Check if oncoming trap hits AI Rivals (Battle Mode)
+        if (this.runMode === 'battle') {
+          for (const ai of this.aiRivals) {
+            if (ai.state === 'eliminated' || ai.state === 'captured' || ai.invulnTimer > 0) continue;
+            if (Math.abs(h.mesh.position.z - ai.pos.z) < 1.15) {
+              const ad = Math.hypot(h.mesh.position.x - ai.pos.x, h.mesh.position.y - ai.pos.y);
+              if (ad < h.radius * 0.8 + 0.55) {
+                if (h.kind === 'sweeping_net') {
+                  this.captureAiRival(ai, h);
+                } else if (!h.hitRivals || !h.hitRivals.has(ai.id)) {
+                  if (!h.hitRivals) h.hitRivals = new Set();
+                  h.hitRivals.add(ai.id);
+                  this.damageAiRival(ai, h.kind === 'crab_ambush' ? 28 : 18, h.kind);
+                }
+              }
+            }
+          }
+        }
+
         // Check if oncoming net/tongs accidentally scoop an NPC shrimp
         if (!h.caughtNpc && (h.kind === 'sweeping_net' || h.kind === 'tongs')) {
           for (const npc of this.npcShrimps) {
@@ -1598,6 +1723,22 @@ export class ShrimpSurvivorGame {
             } else {
               this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
             }
+            // Damage bomb hits AI rivals in Battle Mode
+            if (this.runMode === 'battle') {
+              for (const ai of this.aiRivals) {
+                if (ai.state === 'eliminated' || ai.state === 'captured' || ai.invulnTimer > 0) continue;
+                const adx = Math.abs(ai.pos.x - h.targetX);
+                const ady = Math.abs(ai.pos.y - h.targetY);
+                const ad = Math.hypot(adx, ady);
+                const ahit = h.kind === 'heater_rod'
+                  ? adx < 2.25 && ady < 0.85
+                  : ad < h.radius * 0.92 + 0.5;
+                if (ahit) {
+                  this.damageAiRival(ai, 24 + this.stageIdx * 2, h.kind);
+                  ai.slowTimer = Math.max(ai.slowTimer, 2.0);
+                }
+              }
+            }
           } else {
             const dist = Math.hypot(h.targetX - this.pos.x, h.targetY - this.pos.y);
             if (dist < h.radius * 0.78 + playerR) {
@@ -1607,6 +1748,18 @@ export class ShrimpSurvivorGame {
               this.rewardDodge(true, new THREE.Vector3(h.targetX, h.targetY, 0));
             } else {
               this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
+            }
+
+            // Did the plunging capture hazard catch an AI Rival?
+            if (this.runMode === 'battle') {
+              for (const ai of this.aiRivals) {
+                if (ai.state === 'eliminated' || ai.state === 'captured' || ai.invulnTimer > 0) continue;
+                const ad = Math.hypot(ai.pos.x - h.targetX, ai.pos.y - h.targetY);
+                if (ad < h.radius * 0.88 + 0.55) {
+                  this.captureAiRival(ai, h);
+                  break;
+                }
+              }
             }
 
             // Did the plunging hazard catch another shrimp instead of the player?
@@ -1979,8 +2132,386 @@ export class ShrimpSurvivorGame {
     }
   }
 
+  // --- AI Battle Royale (7 Rival Shrimps) & Smart Chef AI ---
+  initAiRivals(count = 7) {
+    this.aiRivals = [];
+    const pool = [...AI_RIVAL_PROFILES].sort(() => Math.random() - 0.5);
+    const chosen = pool.slice(0, count);
+
+    chosen.forEach((prof, idx) => {
+      const sh = getShrimpById(prof.speciesId);
+      const mesh = createShrimpMesh(prof.speciesId, 0.92, prof.accessoryId);
+      const spreadX = -4.6 + (idx / Math.max(1, count - 1)) * 9.2;
+      const y = 1.4 + (idx % 3) * 1.15;
+      const z = (Math.random() - 0.5) * 0.6;
+      mesh.position.set(spreadX, y, z);
+      this.worldGroup.add(mesh);
+
+      this.aiRivals.push({
+        id: `ai_${idx}`,
+        name: prof.name,
+        speciesId: prof.speciesId,
+        personality: prof.personality,
+        mesh,
+        pos: new THREE.Vector3(spreadX, y, z),
+        vel: new THREE.Vector2(0, 0),
+        kbX: 0,
+        kbY: 0,
+        hp: sh.stats.hp + 15,
+        maxHp: sh.stats.hp + 15,
+        speed: sh.stats.speed * (0.86 + Math.random() * 0.14),
+        state: 'alive', // alive | captured | eliminated
+        wanderTimer: 0.6 + Math.random() * 1.5,
+        targetX: spreadX,
+        targetY: y,
+        skillCd: 7 + Math.random() * 5,
+        invulnTimer: 1.5,
+        slowTimer: 0,
+        starTimer: 0,
+        lastPushedByPlayer: 0,
+        capture: null,
+        phase: Math.random() * Math.PI * 2,
+      });
+    });
+  }
+
+  pushRivals(originPos, radius, force, dmg = 0) {
+    if (this.runMode !== 'battle') return;
+    for (const ai of this.aiRivals) {
+      if (ai.state === 'eliminated' || ai.state === 'captured') continue;
+      const dx = ai.pos.x - originPos.x;
+      const dy = ai.pos.y - originPos.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < radius && dist > 0.01) {
+        const falloff = 1 - dist / radius * 0.4;
+        ai.kbX += (dx / dist) * force * falloff;
+        ai.kbY += (dy / dist) * force * falloff;
+        ai.lastPushedByPlayer = 4.2;
+        if (dmg > 0) this.damageAiRival(ai, dmg, 'sabotage');
+        this.floatText(ai.pos, '💥 撞飛!', 'dodge');
+      }
+    }
+  }
+
+  damageAiRival(ai, amount, causeKind) {
+    if (ai.state === 'eliminated' || ai.starTimer > 0) return;
+    ai.hp = Math.max(0, ai.hp - Math.round(amount));
+    ai.invulnTimer = Math.max(ai.invulnTimer, 0.55);
+    this.floatText(ai.pos, `-${Math.round(amount)}`, 'npc');
+    if (ai.hp <= 0) {
+      this.eliminateAiRival(ai, causeKind);
+    }
+  }
+
+  captureAiRival(ai, hazard) {
+    if (ai.state !== 'alive') return;
+    ai.state = 'captured';
+    ai.capture = {
+      toolKind: hazard.kind,
+      hazardMesh: hazard.mesh,
+      hoistProgress: 0,
+      escapeProgress: 0,
+      wiggleTimer: 0.28 + Math.random() * 0.25,
+      hoistSpeed: 22 + this.stageIdx * 1.4,
+      startPos: ai.pos.clone(),
+    };
+    const shouts = ['救命!!', '撞我幹嘛!!', '放開我!!', '我還沒吃夠!!'];
+    this.floatText(ai.pos, shouts[Math.floor(Math.random() * shouts.length)], 'npc');
+  }
+
+  eliminateAiRival(ai, causeKind) {
+    if (ai.state === 'eliminated') return;
+    ai.state = 'eliminated';
+    this.worldGroup.remove(ai.mesh);
+    this.env.spawnSurfaceRipple(ai.pos.x, ai.pos.z, 0xffc8a8);
+    this.env.triggerHumanAction(ai.pos.x, ai.pos.z, 'cheer', 1.8);
+
+    const aliveCount = this.aiRivals.filter((a) => a.state !== 'eliminated').length + 1;
+    const dish = ENDINGS[Math.floor(Math.random() * ENDINGS.length)];
+    const isSabotage = ai.lastPushedByPlayer > 0;
+
+    if (isSabotage) {
+      this.battleKills += 1;
+      this.gainCoins(35, ai.pos);
+      this.gainXP(45, ai.pos);
+      this.floatText(this.pos, '😈 陷害成功! +35🪙', 'escape');
+      if (this.cb.onKillFeed) {
+        this.cb.onKillFeed(`😈 你把【${ai.name}】坑進陷阱變成「${dish.title}」！（剩 ${aliveCount} 隻）`, true);
+      }
+    } else {
+      if (this.cb.onKillFeed) {
+        this.cb.onKillFeed(`🔥 【${ai.name}】變成「${dish.title}」淘汰！（剩 ${aliveCount} 隻）`, false);
+      }
+    }
+
+    // Sudden Death when <= 3 shrimps remain
+    if (aliveCount <= 3 && aliveCount > 1 && !this.suddenDeath) {
+      this.activateSuddenDeath();
+    }
+
+    // Champion Victory!
+    if (aliveCount === 1 && (this.mode === 'playing' || this.mode === 'captured')) {
+      this.triggerBattleVictory();
+    }
+  }
+
+  activateSuddenDeath() {
+    this.suddenDeath = true;
+    sound.setBgmTrack('boss', { stageIdx: this.stageIdx, enraged: true });
+    this.env.setBossMood(true);
+    const lines = CHEF_TAUNTS.final;
+    if (this.cb.onChefTaunt) this.cb.onChefTaunt(lines[Math.floor(Math.random() * lines.length)]);
+  }
+
+  updateSmartChefAI(dt) {
+    this.chefPunishCd = Math.max(0, this.chefPunishCd - dt);
+    if (!this.suddenDeath && this.runTime >= 65) {
+      this.activateSuddenDeath();
+    }
+
+    // Punish player immediately after using their skill!
+    if (this.chefPunishDelay > 0) {
+      this.chefPunishDelay -= dt;
+      if (this.chefPunishDelay <= 0 && this.freezeTimer <= 0) {
+        const px = this.pos.x + this.vel.x * 0.42;
+        const py = this.pos.y + this.vel.y * 0.42;
+        this.spawnHazardAt('scoop_net', px, py, 0.72);
+        this.spawnHazardAt('chili_oil', px + (Math.random() < 0.5 ? -1.4 : 1.4), py, 0.85);
+        const lines = CHEF_TAUNTS.punish;
+        if (this.cb.onChefTaunt) this.cb.onChefTaunt(lines[Math.floor(Math.random() * lines.length)]);
+      }
+    }
+
+    if (this.freezeTimer > 0) return;
+    this.chefAiTimer -= dt;
+    if (this.chefAiTimer > 0) return;
+    this.chefAiTimer = this.suddenDeath ? 3.1 : 4.8;
+
+    // Pick target (65% player, 35% random alive AI rival)
+    const alive = this.aiRivals.filter((a) => a.state === 'alive');
+    const targetPlayer = alive.length === 0 || Math.random() < 0.65;
+    const tx = targetPlayer ? this.pos.x : alive[Math.floor(Math.random() * alive.length)].pos.x;
+    const ty = targetPlayer ? this.pos.y : alive[Math.floor(Math.random() * alive.length)].pos.y;
+    const vx = targetPlayer ? this.vel.x : 0;
+    const vy = targetPlayer ? this.vel.y : 0;
+
+    const roll = Math.random();
+    if (roll < 0.4) {
+      // Lead aiming directly ahead of velocity!
+      this.spawnHazardAt(
+        Math.random() < 0.5 ? 'scoop_net' : 'tongs',
+        tx + vx * 0.72,
+        ty + vy * 0.72,
+        this.suddenDeath ? 0.68 : 0.86
+      );
+      if (targetPlayer && this.cb.onChefTaunt) {
+        this.cb.onChefTaunt(CHEF_TAUNTS.lead[Math.floor(Math.random() * CHEF_TAUNTS.lead.length)]);
+      }
+    } else if (roll < 0.76) {
+      // Pincer trap: damage bomb on one side + net on the other!
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const bomb = ['chili_oil', 'salt_bomb', 'heater_rod'][Math.floor(Math.random() * 3)];
+      this.spawnHazardAt(bomb, tx + side * 1.65, ty, 0.92);
+      this.spawnHazardAt(Math.random() < 0.5 ? 'scoop_net' : 'hand', tx - side * 1.55, ty, 0.92);
+      if (targetPlayer && this.cb.onChefTaunt) {
+        this.cb.onChefTaunt(CHEF_TAUNTS.pincer[Math.floor(Math.random() * CHEF_TAUNTS.pincer.length)]);
+      }
+    } else {
+      // Sweep + crab ambush!
+      this.spawnHazardAt(Math.random() < 0.55 ? 'sweeping_net' : 'crab_ambush', tx, ty);
+      this.spawnHazardAt('chopsticks', tx, ty + (Math.random() - 0.5) * 1.5, 0.95);
+      if (this.cb.onChefTaunt) {
+        this.cb.onChefTaunt(CHEF_TAUNTS.sweep[Math.floor(Math.random() * CHEF_TAUNTS.sweep.length)]);
+      }
+    }
+  }
+
+  updateAiRivals(dt) {
+    const tags = [];
+    for (const ai of this.aiRivals) {
+      if (ai.state === 'eliminated') continue;
+      ai.invulnTimer = Math.max(0, ai.invulnTimer - dt);
+      ai.slowTimer = Math.max(0, ai.slowTimer - dt);
+      ai.starTimer = Math.max(0, ai.starTimer - dt);
+      ai.lastPushedByPlayer = Math.max(0, ai.lastPushedByPlayer - dt);
+      ai.skillCd = Math.max(0, ai.skillCd - dt);
+
+      if (ai.state === 'captured' && ai.capture) {
+        const c = ai.capture;
+        c.hoistProgress += c.hoistSpeed * dt;
+        c.wiggleTimer -= dt;
+        if (c.wiggleTimer <= 0) {
+          c.wiggleTimer = 0.25 + Math.random() * 0.2;
+          c.escapeProgress += 11 + Math.random() * 9;
+        }
+        ai.pos.y = THREE.MathUtils.lerp(c.startPos.y, 6.2, c.hoistProgress / 100);
+        ai.mesh.position.set(ai.pos.x + Math.sin(this.time * 26) * 0.14, ai.pos.y, ai.pos.z);
+        ai.mesh.rotation.z = Math.sin(this.time * 28) * 0.55;
+        animateShrimp(ai.mesh, this.time + ai.phase, 2.3, 1);
+
+        if (c.escapeProgress >= 100) {
+          ai.state = 'alive';
+          ai.capture = null;
+          ai.invulnTimer = 1.6;
+          ai.pos.y = Math.min(ai.pos.y, 3.8);
+          this.floatText(ai.pos, `${ai.name}掙脫!`, 'npc');
+        } else if (c.hoistProgress >= 100) {
+          this.eliminateAiRival(ai, c.toolKind);
+          continue;
+        }
+      } else {
+        // AI Steering Brain
+        ai.wanderTimer -= dt;
+        let goalX = ai.targetX;
+        let goalY = ai.targetY;
+        let urgent = false;
+
+        // 1. Dodge nearest telegraphing warning ring
+        for (const h of this.hazards) {
+          if (h.state === 'telegraph' || h.state === 'plunge') {
+            const dx = ai.pos.x - h.targetX;
+            const dy = ai.pos.y - h.targetY;
+            const d = Math.hypot(dx, dy);
+            if (d < h.radius + 1.55) {
+              urgent = true;
+              const ang = Math.atan2(dy || 0.2, dx || 0.2);
+              goalX = THREE.MathUtils.clamp(ai.pos.x + Math.cos(ang) * 3.0, BOUNDS.minX, BOUNDS.maxX);
+              goalY = THREE.MathUtils.clamp(ai.pos.y + Math.sin(ang) * 2.2, BOUNDS.minY, BOUNDS.maxY);
+              break;
+            }
+          }
+        }
+
+        // 2. Greedy personality chases collectibles & field power-ups!
+        if (!urgent && (ai.personality === 'greedy' || ai.hp < ai.maxHp * 0.5)) {
+          let bestC = null;
+          let bestD = 7.5;
+          for (const c of this.collectibles) {
+            if (Math.abs(c.mesh.position.z) > 6.5) continue;
+            const isPu = c.type.startsWith('power_') || c.type === 'heal';
+            const d = Math.hypot(c.mesh.position.x - ai.pos.x, c.mesh.position.y - ai.pos.y) * (isPu ? 0.55 : 1);
+            if (d < bestD) {
+              bestD = d;
+              bestC = c;
+            }
+          }
+          if (bestC) {
+            goalX = bestC.mesh.position.x;
+            goalY = bestC.mesh.position.y;
+          }
+        }
+
+        // 3. Bully personality nudges toward player or other shrimps to sabotage them!
+        if (!urgent && ai.personality === 'bully' && Math.hypot(this.pos.x - ai.pos.x, this.pos.y - ai.pos.y) < 4.5) {
+          goalX = this.pos.x;
+          goalY = this.pos.y;
+        }
+
+        if (!urgent && ai.wanderTimer <= 0) {
+          ai.wanderTimer = 1.1 + Math.random() * 1.8;
+          ai.targetX = BOUNDS.minX + 0.6 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 1.2);
+          ai.targetY = BOUNDS.minY + 0.35 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 0.7);
+        }
+
+        const spd = ai.speed * (ai.slowTimer > 0 ? 0.52 : 1.0) * (ai.starTimer > 0 ? 1.35 : 1.0);
+        const dxG = goalX - ai.pos.x;
+        const dyG = goalY - ai.pos.y;
+        const dG = Math.hypot(dxG, dyG) || 1;
+        ai.vel.x = THREE.MathUtils.lerp(ai.vel.x, (dxG / dG) * spd, dt * 6);
+        ai.vel.y = THREE.MathUtils.lerp(ai.vel.y, (dyG / dG) * spd, dt * 6);
+
+        // Apply knockback decay
+        ai.pos.x = THREE.MathUtils.clamp(ai.pos.x + (ai.vel.x + ai.kbX) * dt, BOUNDS.minX, BOUNDS.maxX);
+        ai.pos.y = THREE.MathUtils.clamp(ai.pos.y + (ai.vel.y + ai.kbY) * dt, BOUNDS.minY, BOUNDS.maxY);
+        ai.kbX *= Math.max(0, 1 - dt * 5.2);
+        ai.kbY *= Math.max(0, 1 - dt * 5.2);
+
+        // AI grabs nearby power-ups / heals!
+        for (let ci = this.collectibles.length - 1; ci >= 0; ci--) {
+          const c = this.collectibles[ci];
+          if (c.mesh.position.distanceTo(ai.pos) < 1.0) {
+            if (c.type === 'heal') {
+              ai.hp = Math.min(ai.maxHp, ai.hp + 28);
+            } else if (c.type === 'power_star') {
+              ai.starTimer = 3.8;
+              this.floatText(ai.pos, `${ai.name}搶到無敵!`, 'npc');
+            } else if (c.type !== 'xp' && c.type !== 'coin') {
+              continue;
+            }
+            this.worldGroup.remove(c.mesh);
+            this.collectibles.splice(ci, 1);
+          }
+        }
+
+        // Body-check collision with Player (Heavy Sabotage!)
+        if (this.mode === 'playing') {
+          const pdx = ai.pos.x - this.pos.x;
+          const pdy = ai.pos.y - this.pos.y;
+          const pd = Math.hypot(pdx, pdy);
+          if (pd < 1.24 && pd > 0.01) {
+            const nx = pdx / pd;
+            const ny = pdy / pd;
+            const pSpd = Math.hypot(this.vel.x, this.vel.y) + (this.dashTimer > 0 || this.starTimer > 0 ? 12 : 0);
+            const aSpd = Math.hypot(ai.vel.x, ai.vel.y) + (ai.starTimer > 0 ? 12 : 0);
+            if (pSpd >= aSpd) {
+              ai.kbX += nx * (9.5 + (this.dashTimer > 0 || this.starTimer > 0 ? 6 : 0));
+              ai.kbY += ny * 7.2;
+              ai.lastPushedByPlayer = 4.2;
+              this.pos.x = THREE.MathUtils.clamp(this.pos.x - nx * 0.14, BOUNDS.minX, BOUNDS.maxX);
+              this.shakeAmt = Math.max(this.shakeAmt, 0.16);
+              if (this.starTimer > 0) this.damageAiRival(ai, 18, 'sabotage');
+            } else if (this.invulnTimer <= 0 && (ai.personality === 'bully' || ai.starTimer > 0)) {
+              this.vel.x -= nx * 10.5;
+              this.vel.y -= ny * 7.0;
+              this.floatText(this.pos, `被${ai.name}撞歪!`, 'damage');
+            }
+          }
+        }
+
+        // AI periodic shove skill
+        if (ai.skillCd <= 0 && Math.hypot(ai.pos.x - this.pos.x, ai.pos.y - this.pos.y) < 3.6) {
+          ai.skillCd = 9 + Math.random() * 4;
+          this.spawnRingFX(ai.pos, 0xff9f43, 3.4, 0.3);
+          if (this.invulnTimer <= 0 && this.mode === 'playing') {
+            const sx = this.pos.x - ai.pos.x;
+            const sy = this.pos.y - ai.pos.y;
+            const sd = Math.hypot(sx, sy) || 1;
+            this.vel.x += (sx / sd) * 11;
+            this.vel.y += (sy / sd) * 8;
+          }
+        }
+
+        ai.mesh.position.copy(ai.pos);
+        ai.mesh.rotation.z = THREE.MathUtils.lerp(ai.mesh.rotation.z, -ai.vel.x * 0.06, dt * 8);
+        ai.mesh.rotation.y = THREE.MathUtils.lerp(ai.mesh.rotation.y, -ai.vel.x * 0.05, dt * 8);
+        ai.mesh.visible = !(ai.invulnTimer > 0 && Math.floor(this.time * 16) % 2 === 0);
+        animateShrimp(ai.mesh, this.time + ai.phase, ai.starTimer > 0 ? 2.1 : 1.15, 0);
+      }
+
+      const scr = this.projectToScreen(new THREE.Vector3(ai.pos.x, ai.pos.y + 0.9, ai.pos.z));
+      tags.push({
+        id: ai.id,
+        name: ai.name,
+        x: scr.x,
+        y: scr.y,
+        hpPct: Math.max(0, Math.round((ai.hp / ai.maxHp) * 100)),
+        personality: ai.personality,
+        state: ai.state,
+      });
+    }
+
+    if (this.cb.onRivalTags) this.cb.onRivalTags(tags);
+  }
+
   pushHud() {
+    const aliveRivals = this.runMode === 'battle'
+      ? this.aiRivals.filter((a) => a.state !== 'eliminated').length
+      : 0;
     this.cb.onHud({
+      runMode: this.runMode,
+      aliveCount: this.runMode === 'battle' ? aliveRivals + 1 : 0,
+      battleTotal: this.battleTotal,
+      battleKills: this.battleKills,
       shrimp: this.shrimp,
       stageName: this.stage.name,
       hp: Math.ceil(this.hp),
@@ -1988,7 +2519,7 @@ export class ShrimpSurvivorGame {
       level: this.level,
       xp: Math.floor(this.xp),
       xpNeed: this.xpNeed,
-      timeLeft: this.timeLeft,
+      timeLeft: this.runMode === 'battle' ? this.runTime : this.timeLeft,
       distance: Math.floor(this.distance),
       combo: this.combo,
       coins: this.runCoins,

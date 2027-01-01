@@ -9,6 +9,7 @@ function createDefaultSave() {
     selectedShrimp: 'white',
     selectedAccessory: 'none',
     selectedStage: 0,
+    gameMode: 'campaign', // 'campaign' | 'battle'
     unlockedShrimps: ['white', 'thai'],
     unlockedAccessories: ['none', 'sunglasses'],
     clearedStages: [],
@@ -27,6 +28,11 @@ function createDefaultSave() {
       bestTime: 0,
       totalRuns: 0,
       totalEscapes: 0,
+    },
+    battleStats: {
+      wins: 0,
+      kills: 0,
+      games: 0,
     },
     settings: {
       soundEnabled: true,
@@ -61,6 +67,8 @@ function loadSave() {
       unlockedEndings: Array.isArray(parsed.unlockedEndings) ? parsed.unlockedEndings : [],
       metaLevels: { ...def.metaLevels, ...(parsed.metaLevels || {}) },
       bestStats: { ...def.bestStats, ...(parsed.bestStats || {}) },
+      battleStats: { ...def.battleStats, ...(parsed.battleStats || {}) },
+      gameMode: parsed.gameMode === 'battle' ? 'battle' : 'campaign',
       settings: {
         ...def.settings,
         ...(parsed.settings || {}),
@@ -122,6 +130,14 @@ export function recordRunStats({ distance = 0, time = 0, escapes = 0 }) {
   state.bestStats.totalEscapes += escapes;
   if (distance > state.bestStats.bestDistance) state.bestStats.bestDistance = Math.round(distance);
   if (time > state.bestStats.bestTime) state.bestStats.bestTime = Math.round(time);
+  persistSave();
+}
+
+export function recordBattleResult({ won = false, kills = 0 }) {
+  if (!state.battleStats) state.battleStats = { wins: 0, kills: 0, games: 0 };
+  state.battleStats.games += 1;
+  state.battleStats.kills += Math.max(0, Math.round(kills));
+  if (won) state.battleStats.wins += 1;
   persistSave();
 }
 

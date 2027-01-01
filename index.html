@@ -25,6 +25,9 @@
     <!-- Projected Floating Combat Texts -->
     <div id="floating-texts" aria-hidden="true"></div>
 
+    <!-- Projected Overhead Name & HP Tags for AI Rivals (Battle Mode) -->
+    <div id="rival-tags" aria-hidden="true"></div>
+
     <!-- Main Menu Overlay -->
     <section id="menu-overlay" class="overlay active">
       <header class="menu-topbar">
@@ -45,6 +48,12 @@
           <span class="title-main">我是一隻倖存蝦</span>
         </h1>
         <p class="hero-tagline">別把我丟進烤網！在人類的撈網、釣鉤與鐵板夾之間拚命活下去！</p>
+
+        <div class="mode-switcher" role="tablist" aria-label="遊戲模式切換">
+          <button id="mode-campaign-btn" class="mode-tab-btn active" type="button" role="tab">🎯 10 關闖關</button>
+          <button id="mode-battle-btn" class="mode-tab-btn" type="button" role="tab">⚔️ AI 大逃殺（8蝦吃雞）</button>
+        </div>
+        <div id="battle-record-pill" class="battle-record-pill hidden">🏆 吃雞 0 勝 ・ 😈 陷害 0 隻</div>
 
         <div class="selected-banner">
           <div class="selected-shrimp-pill" id="selected-shrimp-pill">
@@ -153,6 +162,12 @@
 
       <!-- Active Tank Random Event Banner -->
       <div id="event-banner" class="event-banner hidden"></div>
+
+      <!-- Smart Chef AI Taunt Banner (Battle Mode) -->
+      <div id="chef-taunt-banner" class="chef-taunt-banner hidden"></div>
+
+      <!-- Live Elimination Kill Feed (Battle Mode) -->
+      <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
 
       <!-- Top Right: Coins & Controls -->
       <div class="hud-top-right">

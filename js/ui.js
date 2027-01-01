@@ -89,8 +89,19 @@ export class GameUI {
     $('start-game-btn').addEventListener('click', () => {
       sound.unlock();
       sound.playClick();
-      this.startStage(getSave().selectedStage);
+      this.startStage(getSave().selectedStage, getSave().gameMode || 'campaign');
     });
+
+    // Dual Mode Switcher (Campaign vs AI Battle Royale)
+    const setMode = (mode) => {
+      const save = getSave();
+      save.gameMode = mode;
+      persistSave();
+      sound.playClick();
+      this.refreshMenu();
+    };
+    $('mode-campaign-btn').addEventListener('click', () => setMode('campaign'));
+    $('mode-battle-btn').addEventListener('click', () => setMode('battle'));
 
     // Stage quick prev/next switcher on Main Menu
     $('stage-prev-btn').addEventListener('click', () => {
@@ -154,7 +165,7 @@ export class GameUI {
     $('pause-restart-btn').addEventListener('click', () => {
       sound.playClick();
       this.closeModal('pause-modal');
-      this.startStage(this.game.stageIdx);
+      this.startStage(this.game.stageIdx, this.game.runMode);
     });
     $('pause-menu-btn').addEventListener('click', () => {
       sound.playClick();
@@ -346,7 +357,7 @@ export class GameUI {
     $('ending-retry-btn').addEventListener('click', () => {
       this.endingPlayer.stop();
       this.closeModal('ending-modal');
-      this.startStage(this.game.stageIdx);
+      this.startStage(this.game.stageIdx, this.game.runMode);
     });
     $('ending-meta-btn').addEventListener('click', () => {
       this.endingPlayer.stop();
@@ -372,7 +383,7 @@ export class GameUI {
     });
     $('victory-replay-btn').addEventListener('click', () => {
       this.closeModal('victory-modal');
-      this.startStage(this.game.stageIdx);
+      this.startStage(this.game.stageIdx, this.game.runMode);
     });
     $('victory-menu-btn').addEventListener('click', () => {
       this.closeModal('victory-modal');
@@ -465,23 +476,28 @@ export class GameUI {
     $('pause-modal').classList.toggle('hidden', !paused);
   }
 
-  startStage(stageIdx) {
+  startStage(stageIdx, runMode = getSave().gameMode || 'campaign') {
     sound.unlock();
     $('menu-overlay').classList.add('hidden');
     $('hud-overlay').classList.remove('hidden');
     $('capture-overlay').classList.add('hidden');
     $('boss-warning-banner').classList.add('hidden');
+    $('kill-feed').innerHTML = '';
+    $('chef-taunt-banner').classList.add('hidden');
     this.hideTip();
     this.syncKeybindBadges();
     const sh = getShrimpById(getSave().selectedShrimp);
     $('skill-orb-icon').textContent = sh.skill.icon;
     $('skill-orb-name').textContent = sh.skill.name;
-    this.game.startRun(stageIdx);
+    this.game.startRun(stageIdx, runMode);
   }
 
   showMenu() {
     $('hud-overlay').classList.add('hidden');
     $('capture-overlay').classList.add('hidden');
+    $('kill-feed').innerHTML = '';
+    $('chef-taunt-banner').classList.add('hidden');
+    this.renderRivalTags([]);
     this.hideTip();
     $('menu-overlay').classList.remove('hidden');
     this.game.returnToMenu();
@@ -512,6 +528,18 @@ export class GameUI {
     $('cosmetic-count-badge').textContent = `${save.unlockedAccessories.length}/${ACCESSORIES.length}`;
     $('meta-level-badge').textContent = `Lv.${getTotalMetaLevels()}`;
     $('ending-count-badge').textContent = `${save.unlockedEndings.length}/${ENDINGS.length}`;
+
+    // Dual Mode Switcher UI
+    const isBattle = save.gameMode === 'battle';
+    $('mode-campaign-btn').classList.toggle('active', !isBattle);
+    $('mode-battle-btn').classList.toggle('active', isBattle);
+    $('start-game-btn').innerHTML = isBattle
+      ? '<span>⚔️ 開戰！成為唯一倖存蝦</span>'
+      : '<span>🚀 開始逃生</span>';
+    const bStats = save.battleStats || { wins: 0, kills: 0, games: 0 };
+    const pill = $('battle-record-pill');
+    pill.textContent = `🏆 吃雞 ${bStats.wins} 勝 ・ 😈 陷害 ${bStats.kills} 隻`;
+    pill.classList.toggle('hidden', !isBattle);
 
     // Stage switcher summary (clamp safely if save had an old stage index)
     if (save.selectedStage < 0 || save.selectedStage >= STAGES.length) {
@@ -814,17 +842,31 @@ export class GameUI {
     $('hud-xp-fill').style.width = `${Math.min(100, (data.xp / data.xpNeed) * 100)}%`;
     $('hud-xp-text').textContent = `${data.xp}/${data.xpNeed}`;
 
-    $('hud-stage-name').textContent = data.stageName;
-    $('hud-timer').textContent = formatClock(data.timeLeft);
-    $('hud-distance').textContent = data.distance;
-    $('hud-coins').textContent = data.coins;
-
-    const comboEl = $('hud-combo');
-    if (data.combo >= 2) {
-      comboEl.textContent = `閃避 x${data.combo}`;
-      comboEl.classList.remove('hidden');
+    if (data.runMode === 'battle') {
+      $('hud-stage-name').textContent = `⚔️ AI 大逃殺・剩餘 ${data.aliveCount}/${data.battleTotal} 隻`;
+      $('hud-timer').textContent = formatClock(data.timeLeft);
+      $('hud-distance').textContent = data.distance;
+      $('hud-coins').textContent = data.coins;
+      const comboEl = $('hud-combo');
+      if (data.battleKills > 0) {
+        comboEl.textContent = `😈 陷害 x${data.battleKills}`;
+        comboEl.classList.remove('hidden');
+      } else {
+        comboEl.classList.add('hidden');
+      }
     } else {
-      comboEl.classList.add('hidden');
+      $('hud-stage-name').textContent = data.stageName;
+      $('hud-timer').textContent = formatClock(data.timeLeft);
+      $('hud-distance').textContent = data.distance;
+      $('hud-coins').textContent = data.coins;
+
+      const comboEl = $('hud-combo');
+      if (data.combo >= 2) {
+        comboEl.textContent = `閃避 x${data.combo}`;
+        comboEl.classList.remove('hidden');
+      } else {
+        comboEl.classList.add('hidden');
+      }
     }
 
     // Active buffs chips (Roguelike upgrades + live field power-up / debuff timers)
@@ -925,17 +967,23 @@ export class GameUI {
     $('hoist-text').textContent = `${hoistPct}%`;
   }
 
-  showEndingModal({ ending, isNew, stats, accessoryId = null, fromGallery = false }) {
+  showEndingModal({ ending, isNew, stats, accessoryId = null, battleMeta = null, fromGallery = false }) {
     $('ending-new-badge').classList.toggle('hidden', !isNew);
     $('ending-title').textContent = ending.title;
-    $('ending-subtitle').textContent = ending.subtitle;
+    $('ending-subtitle').textContent = battleMeta
+      ? `⚔️ AI 大逃殺第 ${battleMeta.rank} 名 / ${battleMeta.total}（陷害 ${battleMeta.kills} 隻）`
+      : ending.subtitle;
     $('ending-quote').textContent = ending.quote;
     $('ending-review').textContent = ending.review;
 
     const statsEl = $('ending-stats');
     if (stats) {
       statsEl.classList.remove('hidden');
+      const rankChip = battleMeta
+        ? `<div class="stat-chip">名次<strong>第 ${battleMeta.rank} 名</strong></div><div class="stat-chip">陷害<strong>${battleMeta.kills} 隻</strong></div>`
+        : '';
       statsEl.innerHTML = `
+        ${rankChip}
         <div class="stat-chip">存活<strong>${formatClock(stats.time)}</strong></div>
         <div class="stat-chip">游動距離<strong>${stats.distance}m</strong></div>
         <div class="stat-chip">成功閃避<strong>${stats.dodges}</strong></div>
@@ -953,20 +1001,79 @@ export class GameUI {
     this.endingPlayer.start(ending.id, accessoryId || getSave().selectedAccessory || 'none');
   }
 
-  showVictoryModal({ stageName, hasNextStage, stats }) {
-    $('victory-title').textContent = `🏆 通關：${stageName}`;
-    $('victory-subtitle').textContent = hasNextStage
-      ? '你擊敗了關卡 Boss！準備好迎接更殘酷的料理台了嗎？'
-      : '恭喜全數通關！你就是全台灣最強的傳說倖存蝦！';
+  showVictoryModal({ stageName, hasNextStage, isBattleWin = false, battleKills = 0, stats }) {
+    $('victory-title').textContent = isBattleWin
+      ? '🏆 大逃殺吃雞！水箱唯一倖存蝦！'
+      : `🏆 通關：${stageName}`;
+    $('victory-subtitle').textContent = isBattleWin
+      ? `你擊敗了 7 隻 AI 對手與智慧主廚（陷害 ${battleKills} 隻）！`
+      : hasNextStage
+        ? '你擊敗了關卡 Boss！準備好迎接更殘酷的料理台了嗎？'
+        : '恭喜全數通關！你就是全台灣最強的傳說倖存蝦！';
     $('victory-next-btn').classList.toggle('hidden', !hasNextStage);
     $('victory-stats').innerHTML = `
-      <div class="stat-chip">通關時間<strong>${formatClock(stats.time)}</strong></div>
+      <div class="stat-chip">${isBattleWin ? '存活時間' : '通關時間'}<strong>${formatClock(stats.time)}</strong></div>
       <div class="stat-chip">游動距離<strong>${stats.distance}m</strong></div>
-      <div class="stat-chip">閃避次數<strong>${stats.dodges}</strong></div>
-      <div class="stat-chip">Boss 獎金<strong>+${stats.bonusCoins} 🪙</strong></div>
+      ${isBattleWin ? `<div class="stat-chip">陷害淘汰<strong>${battleKills} 隻</strong></div>` : `<div class="stat-chip">閃避次數<strong>${stats.dodges}</strong></div>`}
+      <div class="stat-chip">${isBattleWin ? '冠軍獎金' : 'Boss 獎金'}<strong>+${stats.bonusCoins} 🪙</strong></div>
       <div class="stat-chip">本局總金幣<strong>+${stats.coins} 🪙</strong></div>
     `;
     $('victory-modal').classList.remove('hidden');
+  }
+
+  addKillFeed(text, isSabotage = false) {
+    const feed = $('kill-feed');
+    if (!feed) return;
+    const item = document.createElement('div');
+    item.className = `kill-feed-item ${isSabotage ? 'sabotage' : ''}`;
+    item.textContent = text;
+    feed.prepend(item);
+    while (feed.childElementCount > 4) feed.lastElementChild.remove();
+    setTimeout(() => item.remove(), 4600);
+  }
+
+  showChefTaunt(text) {
+    const el = $('chef-taunt-banner');
+    if (!el) return;
+    if (this.tauntTimer) clearTimeout(this.tauntTimer);
+    el.textContent = text;
+    el.classList.remove('hidden');
+    this.tauntTimer = setTimeout(() => {
+      el.classList.add('hidden');
+      this.tauntTimer = null;
+    }, 3000);
+  }
+
+  renderRivalTags(tags) {
+    const box = $('rival-tags');
+    if (!box) return;
+    if (!tags || tags.length === 0) {
+      box.innerHTML = '';
+      return;
+    }
+    const existing = new Map();
+    for (const child of box.children) {
+      existing.set(child.dataset.id, child);
+    }
+    const keep = new Set();
+    tags.forEach((t) => {
+      keep.add(t.id);
+      let el = existing.get(t.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.dataset.id = t.id;
+        el.innerHTML = `<div class="rival-name"></div><div class="rival-hp-bar"><div class="rival-hp-fill"></div></div>`;
+        box.appendChild(el);
+      }
+      el.className = `rival-tag ${t.personality} ${t.state === 'captured' ? 'caught' : ''}`;
+      el.style.left = `${t.x}px`;
+      el.style.top = `${t.y}px`;
+      el.firstElementChild.textContent = t.state === 'captured' ? `🆘 ${t.name}` : t.name;
+      el.lastElementChild.firstElementChild.style.width = `${t.hpPct}%`;
+    });
+    for (const [id, el] of existing.entries()) {
+      if (!keep.has(id)) el.remove();
+    }
   }
 
   showBossWarning(bossName) {
