@@ -658,7 +658,7 @@ export class ShrimpSurvivorGame {
       this.battleTotal = this.aiRivals.length + 1;
       this.battleKills = 0;
       this.suddenDeath = false;
-      this.chefAiTimer = 3.6;
+      this.chefAiTimer = 2.2;
       this.chefPunishCd = 0;
       this.chefPunishDelay = 0;
       this.timeLeft = 0;
@@ -968,8 +968,8 @@ export class ShrimpSurvivorGame {
 
     // Smart Chef AI punishes skill cooldown window in Battle Mode!
     if (this.runMode === 'battle' && this.mode === 'playing' && this.chefPunishCd <= 0) {
-      this.chefPunishCd = 11.0;
-      this.chefPunishDelay = 0.6;
+      this.chefPunishCd = 6.8;
+      this.chefPunishDelay = 0.42;
     }
 
     // Static shock synergy
@@ -1101,6 +1101,7 @@ export class ShrimpSurvivorGame {
     const isNet = toolKind === 'scoop_net' || toolKind === 'sweeping_net';
     const netMult = isNet ? 1.30 : 1.0;
     const fatigue = Math.min(11, this.escapesCount * 2.2);
+    const battleHoistMult = this.runMode === 'battle' ? (this.suddenDeath ? 1.28 : 1.16) : 1.0;
     this.captureState = {
       toolKind,
       isNet,
@@ -1109,7 +1110,7 @@ export class ShrimpSurvivorGame {
       escapeProgress: 0,
       hoistProgress: 0,
       lastDir: null,
-      hoistSpeed: (21.5 + this.stageIdx * 2.1 + fatigue) * netMult * this.shrimp.hoistResist,
+      hoistSpeed: (21.5 + this.stageIdx * 2.1 + fatigue) * netMult * battleHoistMult * this.shrimp.hoistResist,
       hoistSlowTimer: 0,
       squeezeTick: 0,
       startPos: this.pos.clone(),
@@ -1894,7 +1895,8 @@ export class ShrimpSurvivorGame {
     // Spawners
     if (!this.boss) {
       const tourMult = this.activeEvent && this.activeEvent.id === 'tour_group' ? 1.45 : 1.0;
-      if (this.freezeTimer <= 0) this.spawnTimer -= dt * tourMult;
+      const battlePaceMult = this.runMode === 'battle' ? (this.suddenDeath ? 1.48 : 1.2) : 1.0;
+      if (this.freezeTimer <= 0) this.spawnTimer -= dt * tourMult * battlePaceMult;
       if (this.spawnTimer <= 0) {
         const progress = 1 - this.timeLeft / this.stage.duration;
         const [startInt, endInt] = this.stage.spawnInterval;
@@ -2617,6 +2619,7 @@ export class ShrimpSurvivorGame {
     chosen.forEach((prof, idx) => {
       const sh = getShrimpById(prof.speciesId);
       const isChef = this.runMode === 'chef';
+      const isBattle = this.runMode === 'battle';
       const mesh = createShrimpMesh(prof.speciesId, isChef ? 0.94 : 0.84, prof.accessoryId);
       const spreadX = -4.6 + (idx / Math.max(1, count - 1)) * 9.2;
       const y = 1.4 + (idx % 3) * 1.15;
@@ -2624,7 +2627,9 @@ export class ShrimpSurvivorGame {
       mesh.position.set(spreadX, y, z);
       this.worldGroup.add(mesh);
 
-      const aiHp = sh.stats.hp + 15 + (isChef ? this.stageIdx * 8 : 0);
+      const aiHp = isBattle
+        ? sh.stats.hp + 55 + this.stageIdx * 10
+        : sh.stats.hp + 15 + (isChef ? this.stageIdx * 8 : 0);
       this.aiRivals.push({
         id: `ai_${idx}`,
         name: prof.name,
@@ -2637,12 +2642,14 @@ export class ShrimpSurvivorGame {
         kbY: 0,
         hp: aiHp,
         maxHp: aiHp,
-        speed: sh.stats.speed * (0.86 + Math.random() * 0.14),
+        speed: isBattle
+          ? sh.stats.speed * (1.0 + Math.random() * 0.16)
+          : sh.stats.speed * (0.86 + Math.random() * 0.14),
         state: 'alive', // alive | captured | eliminated
         wanderTimer: 0.6 + Math.random() * 1.5,
         targetX: spreadX,
         targetY: y,
-        skillCd: 7 + Math.random() * 5,
+        skillCd: isBattle ? 4.5 + Math.random() * 3.5 : 7 + Math.random() * 5,
         invulnTimer: 1.5,
         slowTimer: 0,
         starTimer: 0,
@@ -2755,8 +2762,8 @@ export class ShrimpSurvivorGame {
       }
     }
 
-    // Sudden Death when <= 3 shrimps remain
-    if (aliveCount <= 3 && aliveCount > 1 && !this.suddenDeath) {
+    // Sudden Death when <= 4 shrimps remain
+    if (aliveCount <= 4 && aliveCount > 1 && !this.suddenDeath) {
       this.activateSuddenDeath();
     }
 
@@ -2813,7 +2820,7 @@ export class ShrimpSurvivorGame {
 
   updateSmartChefAI(dt) {
     this.chefPunishCd = Math.max(0, this.chefPunishCd - dt);
-    if (!this.suddenDeath && this.runTime >= 65) {
+    if (!this.suddenDeath && this.runTime >= 45) {
       this.activateSuddenDeath();
     }
 
@@ -2821,10 +2828,11 @@ export class ShrimpSurvivorGame {
     if (this.chefPunishDelay > 0) {
       this.chefPunishDelay -= dt;
       if (this.chefPunishDelay <= 0 && this.freezeTimer <= 0) {
-        const px = this.pos.x + this.vel.x * 0.42;
-        const py = this.pos.y + this.vel.y * 0.42;
-        this.spawnHazardAt('scoop_net', px, py, 0.72);
-        this.spawnHazardAt('chili_oil', px + (Math.random() < 0.5 ? -1.4 : 1.4), py, 0.85);
+        const px = this.pos.x + this.vel.x * 0.48;
+        const py = this.pos.y + this.vel.y * 0.48;
+        this.spawnHazardAt('scoop_net', px, py, 0.58);
+        this.spawnHazardAt('chili_oil', px - 1.5, py, 0.72);
+        this.spawnHazardAt('heater_rod', px + 1.5, py, 0.76);
         const lines = CHEF_TAUNTS.punish;
         if (this.cb.onChefTaunt) this.cb.onChefTaunt(lines[Math.floor(Math.random() * lines.length)]);
       }
@@ -2833,11 +2841,11 @@ export class ShrimpSurvivorGame {
     if (this.freezeTimer > 0) return;
     this.chefAiTimer -= dt;
     if (this.chefAiTimer > 0) return;
-    this.chefAiTimer = this.suddenDeath ? 3.1 : 4.8;
+    this.chefAiTimer = this.suddenDeath ? 1.95 : 3.1;
 
-    // Pick target (65% player, 35% random alive AI rival)
+    // Pick target (78% player, 22% random alive AI rival)
     const alive = this.aiRivals.filter((a) => a.state === 'alive');
-    const targetPlayer = alive.length === 0 || Math.random() < 0.65;
+    const targetPlayer = alive.length === 0 || Math.random() < 0.78;
     const tx = targetPlayer ? this.pos.x : alive[Math.floor(Math.random() * alive.length)].pos.x;
     const ty = targetPlayer ? this.pos.y : alive[Math.floor(Math.random() * alive.length)].pos.y;
     const vx = targetPlayer ? this.vel.x : 0;
@@ -2848,26 +2856,36 @@ export class ShrimpSurvivorGame {
       // Lead aiming directly ahead of velocity!
       this.spawnHazardAt(
         Math.random() < 0.5 ? 'scoop_net' : 'tongs',
-        tx + vx * 0.72,
-        ty + vy * 0.72,
-        this.suddenDeath ? 0.68 : 0.86
+        tx + vx * 0.78,
+        ty + vy * 0.78,
+        this.suddenDeath ? 0.54 : 0.7
       );
+      if (this.suddenDeath) {
+        // Cut off the retreat path during sudden death
+        this.spawnHazardAt('tongs', tx - vx * 0.35, ty - vy * 0.25, 0.68);
+      }
       if (targetPlayer && this.cb.onChefTaunt) {
         this.cb.onChefTaunt(CHEF_TAUNTS.lead[Math.floor(Math.random() * CHEF_TAUNTS.lead.length)]);
       }
     } else if (roll < 0.76) {
-      // Pincer trap: damage bomb on one side + net on the other!
+      // Pincer trap: damage bomb on one side + net on the other (+ center chopsticks in sudden death)!
       const side = Math.random() < 0.5 ? -1 : 1;
       const bomb = ['chili_oil', 'salt_bomb', 'heater_rod'][Math.floor(Math.random() * 3)];
-      this.spawnHazardAt(bomb, tx + side * 1.65, ty, 0.92);
-      this.spawnHazardAt(Math.random() < 0.5 ? 'scoop_net' : 'hand', tx - side * 1.55, ty, 0.92);
+      this.spawnHazardAt(bomb, tx + side * 1.6, ty, 0.72);
+      this.spawnHazardAt(Math.random() < 0.5 ? 'scoop_net' : 'hand', tx - side * 1.5, ty, 0.72);
+      if (this.suddenDeath) {
+        this.spawnHazardAt('chopsticks', tx, ty + (Math.random() - 0.5) * 1.2, 0.76);
+      }
       if (targetPlayer && this.cb.onChefTaunt) {
         this.cb.onChefTaunt(CHEF_TAUNTS.pincer[Math.floor(Math.random() * CHEF_TAUNTS.pincer.length)]);
       }
     } else {
-      // Sweep + crab ambush!
-      this.spawnHazardAt(Math.random() < 0.55 ? 'sweeping_net' : 'crab_ambush', tx, ty);
-      this.spawnHazardAt('chopsticks', tx, ty + (Math.random() - 0.5) * 1.5, 0.95);
+      // Sweep + crab ambush + fast chopsticks!
+      this.spawnHazardAt(this.suddenDeath ? 'sweeping_net' : (Math.random() < 0.55 ? 'sweeping_net' : 'crab_ambush'), tx, ty);
+      if (this.suddenDeath) {
+        this.spawnHazardAt('crab_ambush', tx + (Math.random() < 0.5 ? -1.8 : 1.8), ty);
+      }
+      this.spawnHazardAt('chopsticks', tx, ty + (Math.random() - 0.5) * 1.5, 0.72);
       if (this.cb.onChefTaunt) {
         this.cb.onChefTaunt(CHEF_TAUNTS.sweep[Math.floor(Math.random() * CHEF_TAUNTS.sweep.length)]);
       }
@@ -2889,7 +2907,7 @@ export class ShrimpSurvivorGame {
         c.wiggleTimer -= dt;
         if (c.wiggleTimer <= 0) {
           c.wiggleTimer = 0.25 + Math.random() * 0.2;
-          c.escapeProgress += 11 + Math.random() * 9;
+          c.escapeProgress += (this.runMode === 'battle' ? 14 : 11) + Math.random() * 9;
         }
         ai.pos.y = THREE.MathUtils.lerp(c.startPos.y, 6.2, c.hoistProgress / 100);
         ai.mesh.position.set(ai.pos.x + Math.sin(this.time * 26) * 0.14, ai.pos.y, ai.pos.z);
@@ -2916,17 +2934,29 @@ export class ShrimpSurvivorGame {
         let goalY = ai.targetY;
         let urgent = false;
 
-        // 1. Dodge nearest telegraphing warning ring
+        // 1. Dodge nearest telegraphing warning ring (and oncoming traps in Battle Mode!)
+        const isBattleAi = this.runMode === 'battle';
+        const dodgePad = isBattleAi ? 2.05 : 1.55;
         for (const h of this.hazards) {
           if (h.state === 'telegraph' || h.state === 'plunge') {
             const dx = ai.pos.x - h.targetX;
             const dy = ai.pos.y - h.targetY;
             const d = Math.hypot(dx, dy);
-            if (d < h.radius + 1.55) {
+            if (d < h.radius + dodgePad) {
               urgent = true;
               const ang = Math.atan2(dy || 0.2, dx || 0.2);
-              goalX = THREE.MathUtils.clamp(ai.pos.x + Math.cos(ang) * 3.0, BOUNDS.minX, BOUNDS.maxX);
-              goalY = THREE.MathUtils.clamp(ai.pos.y + Math.sin(ang) * 2.2, BOUNDS.minY, BOUNDS.maxY);
+              goalX = THREE.MathUtils.clamp(ai.pos.x + Math.cos(ang) * 3.2, BOUNDS.minX, BOUNDS.maxX);
+              goalY = THREE.MathUtils.clamp(ai.pos.y + Math.sin(ang) * 2.4, BOUNDS.minY, BOUNDS.maxY);
+              break;
+            }
+          } else if (isBattleAi && h.isOncoming && h.mesh && h.mesh.position.z > -12 && h.mesh.position.z < 2) {
+            const dx = ai.pos.x - h.mesh.position.x;
+            const dy = ai.pos.y - h.mesh.position.y;
+            if (Math.hypot(dx, dy) < h.radius + 1.75) {
+              urgent = true;
+              const ang = Math.atan2(dy || 0.25, dx || 0.25);
+              goalX = THREE.MathUtils.clamp(ai.pos.x + Math.cos(ang) * 3.4, BOUNDS.minX, BOUNDS.maxX);
+              goalY = THREE.MathUtils.clamp(ai.pos.y + Math.sin(ang) * 2.4, BOUNDS.minY, BOUNDS.maxY);
               break;
             }
           }
@@ -2952,7 +2982,7 @@ export class ShrimpSurvivorGame {
         }
 
         // 3. Bully personality nudges toward player or other shrimps to sabotage them!
-        if (this.runMode === 'battle' && !urgent && ai.personality === 'bully' && Math.hypot(this.pos.x - ai.pos.x, this.pos.y - ai.pos.y) < 4.5) {
+        if (this.runMode === 'battle' && !urgent && ai.personality === 'bully' && Math.hypot(this.pos.x - ai.pos.x, this.pos.y - ai.pos.y) < 6.2) {
           goalX = this.pos.x;
           goalY = this.pos.y;
         }
@@ -2967,8 +2997,9 @@ export class ShrimpSurvivorGame {
         const dxG = goalX - ai.pos.x;
         const dyG = goalY - ai.pos.y;
         const dG = Math.hypot(dxG, dyG) || 1;
-        ai.vel.x = THREE.MathUtils.lerp(ai.vel.x, (dxG / dG) * spd, dt * 6);
-        ai.vel.y = THREE.MathUtils.lerp(ai.vel.y, (dyG / dG) * spd, dt * 6);
+        const steerRate = isBattleAi ? 9.5 : 6;
+        ai.vel.x = THREE.MathUtils.lerp(ai.vel.x, (dxG / dG) * spd, dt * steerRate);
+        ai.vel.y = THREE.MathUtils.lerp(ai.vel.y, (dyG / dG) * spd, dt * steerRate);
 
         // Apply knockback decay
         ai.pos.x = THREE.MathUtils.clamp(ai.pos.x + (ai.vel.x + ai.kbX) * dt, BOUNDS.minX, BOUNDS.maxX);
@@ -3011,23 +3042,34 @@ export class ShrimpSurvivorGame {
               this.shakeAmt = Math.max(this.shakeAmt, 0.16);
               if (this.starTimer > 0) this.damageAiRival(ai, 18, 'sabotage');
             } else if (this.invulnTimer <= 0 && (ai.personality === 'bully' || ai.starTimer > 0)) {
-              this.vel.x -= nx * 10.5;
-              this.vel.y -= ny * 7.0;
-              this.floatText(this.pos, `被${ai.name}撞歪!`, 'damage');
+              this.vel.x -= nx * 13.5;
+              this.vel.y -= ny * 9.0;
+              this.takeDirectDamage(8 + this.stageIdx * 0.8, 'sabotage', {
+                label: `💥 被${ai.name}猛撞!`,
+                fxColor: 0xff6b6b,
+              });
             }
           }
         }
 
-        // AI periodic shove skill
-        if (this.runMode === 'battle' && ai.skillCd <= 0 && Math.hypot(ai.pos.x - this.pos.x, ai.pos.y - this.pos.y) < 3.6) {
-          ai.skillCd = 9 + Math.random() * 4;
-          this.spawnRingFX(ai.pos, 0xff9f43, 3.4, 0.3);
+        // AI periodic shove skill (tries to push player into nearby telegraph rings!)
+        if (this.runMode === 'battle' && ai.skillCd <= 0 && Math.hypot(ai.pos.x - this.pos.x, ai.pos.y - this.pos.y) < 4.2) {
+          ai.skillCd = 5.2 + Math.random() * 3.0;
+          this.spawnRingFX(ai.pos, 0xff9f43, 3.8, 0.32);
           if (this.invulnTimer <= 0 && this.mode === 'playing') {
-            const sx = this.pos.x - ai.pos.x;
-            const sy = this.pos.y - ai.pos.y;
+            let sx = this.pos.x - ai.pos.x;
+            let sy = this.pos.y - ai.pos.y;
+            const nearRing = this.hazards.find(
+              (h) => (h.state === 'telegraph' || h.state === 'plunge') && Math.hypot(h.targetX - this.pos.x, h.targetY - this.pos.y) < 4.8
+            );
+            if (nearRing) {
+              sx = nearRing.targetX - this.pos.x;
+              sy = nearRing.targetY - this.pos.y;
+            }
             const sd = Math.hypot(sx, sy) || 1;
-            this.vel.x += (sx / sd) * 11;
-            this.vel.y += (sy / sd) * 8;
+            this.vel.x += (sx / sd) * 14.5;
+            this.vel.y += (sy / sd) * 10.5;
+            this.floatText(this.pos, `😈 ${ai.name}推你進陷阱!`, 'damage');
           }
         }
 
