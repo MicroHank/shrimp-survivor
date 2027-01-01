@@ -311,13 +311,21 @@
         </div>
 
         <div class="settings-section">
-          <h3>🔊 音效與操作輔助</h3>
+          <h3>🎵 音樂、音效與操作輔助</h3>
           <label class="setting-row">
-            <span>音效開關</span>
+            <span>背景音樂（BGM）開關</span>
+            <input type="checkbox" id="setting-bgm-toggle" checked />
+          </label>
+          <label class="setting-row">
+            <span>背景音樂音量</span>
+            <input type="range" id="setting-bgm-volume" min="0" max="100" value="55" />
+          </label>
+          <label class="setting-row">
+            <span>遊戲音效開關</span>
             <input type="checkbox" id="setting-sound-toggle" checked />
           </label>
           <label class="setting-row">
-            <span>音量大小</span>
+            <span>遊戲音效音量</span>
             <input type="range" id="setting-volume" min="0" max="100" value="75" />
           </label>
           <label class="setting-row">

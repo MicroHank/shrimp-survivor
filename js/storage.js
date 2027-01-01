@@ -29,6 +29,8 @@ function createDefaultSave() {
     settings: {
       soundEnabled: true,
       volume: 0.75,
+      bgmEnabled: true,
+      bgmVolume: 0.55,
       showDpad: false,
       keybinds: { ...DEFAULT_KEYBINDS },
     },

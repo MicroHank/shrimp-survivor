@@ -47,10 +47,18 @@ export class GameUI {
 
   applySavedAudio() {
     const s = getSave().settings;
-    sound.configure({ soundEnabled: s.soundEnabled, volume: s.volume });
+    sound.configure({
+      soundEnabled: s.soundEnabled,
+      volume: s.volume,
+      bgmEnabled: s.bgmEnabled,
+      bgmVolume: s.bgmVolume,
+    });
+    $('setting-bgm-toggle').checked = s.bgmEnabled;
+    $('setting-bgm-volume').value = Math.round(s.bgmVolume * 100);
     $('setting-sound-toggle').checked = s.soundEnabled;
     $('setting-volume').value = Math.round(s.volume * 100);
-    const icon = s.soundEnabled ? '🔊' : '🔇';
+    const anyOn = s.soundEnabled || s.bgmEnabled;
+    const icon = anyOn ? '🔊' : '🔇';
     $('menu-sound-btn').textContent = icon;
     $('hud-sound-btn').textContent = icon;
   }
@@ -98,14 +106,16 @@ export class GameUI {
       this.refreshMenu();
     });
 
-    // Sound toggle buttons
+    // Quick master mute toggle buttons (toggles both BGM & SFX together)
     const toggleSound = () => {
       sound.unlock();
       const s = getSave().settings;
-      s.soundEnabled = !s.soundEnabled;
+      const next = !(s.soundEnabled || s.bgmEnabled);
+      s.soundEnabled = next;
+      s.bgmEnabled = next;
       persistSave();
       this.applySavedAudio();
-      if (s.soundEnabled) sound.playClick();
+      if (next) sound.playClick();
     };
     $('menu-sound-btn').addEventListener('click', toggleSound);
     $('hud-sound-btn').addEventListener('click', toggleSound);
@@ -286,12 +296,26 @@ export class GameUI {
       this.syncKeybindBadges();
       sound.playClick();
     });
+    $('setting-bgm-toggle').addEventListener('change', (e) => {
+      sound.unlock();
+      getSave().settings.bgmEnabled = e.target.checked;
+      persistSave();
+      this.applySavedAudio();
+    });
+    $('setting-bgm-volume').addEventListener('input', (e) => {
+      sound.unlock();
+      getSave().settings.bgmVolume = Number(e.target.value) / 100;
+      persistSave();
+      this.applySavedAudio();
+    });
     $('setting-sound-toggle').addEventListener('change', (e) => {
+      sound.unlock();
       getSave().settings.soundEnabled = e.target.checked;
       persistSave();
       this.applySavedAudio();
     });
     $('setting-volume').addEventListener('input', (e) => {
+      sound.unlock();
       getSave().settings.volume = Number(e.target.value) / 100;
       persistSave();
       this.applySavedAudio();
@@ -435,6 +459,7 @@ export class GameUI {
   }
 
   startStage(stageIdx) {
+    sound.unlock();
     $('menu-overlay').classList.add('hidden');
     $('hud-overlay').classList.remove('hidden');
     $('capture-overlay').classList.add('hidden');

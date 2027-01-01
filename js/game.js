@@ -80,6 +80,7 @@ export class ShrimpSurvivorGame {
     // Run state
     this.resetRunState();
     this.setPreview(getSave().selectedShrimp, getSave().selectedStage);
+    sound.setBgmTrack('menu');
 
     window.addEventListener('resize', this.handleResize);
     this.startLoop();
@@ -294,6 +295,8 @@ export class ShrimpSurvivorGame {
     this.mode = 'playing';
     this.shadowDisc.visible = true;
     this.invulnTimer = 1.6;
+    sound.setBgmDuck(false);
+    sound.setBgmTrack('play', { stageIdx: this.stageIdx, enraged: false });
     this.cb.onScreenFx('');
     if (this.cb.onTip) {
       this.cb.onTip('💡 躲開紅圈與捕具拿經驗升級，撐到倒數歸零擊敗 Boss 過關！', 5200);
@@ -314,6 +317,8 @@ export class ShrimpSurvivorGame {
     this.env.setBossMood(false);
     this.mode = 'menu';
     this.setPreview(getSave().selectedShrimp, getSave().selectedStage);
+    sound.setBgmDuck(false);
+    sound.setBgmTrack('menu');
     this.cb.onScreenFx('');
     this.cb.onCapture(null);
   }
@@ -322,10 +327,12 @@ export class ShrimpSurvivorGame {
     if (this.mode === 'playing' || this.mode === 'captured') {
       this.prevMode = this.mode;
       this.mode = 'paused';
+      sound.setBgmDuck(true);
       return true;
     } else if (this.mode === 'paused') {
       this.mode = this.prevMode || 'playing';
       this.lastFrame = performance.now();
+      sound.setBgmDuck(false);
       return false;
     }
     return false;
@@ -671,6 +678,7 @@ export class ShrimpSurvivorGame {
       startPos: this.pos.clone(),
     };
     this.mode = 'captured';
+    sound.setBgmTrack('capture');
     this.env.triggerHumanAction(this.pos.x, 0, 'cheer', 2.0);
     this.env.spawnSurfaceRipple(this.pos.x, 0, 0xff9999);
     if (!this.shownCaptureTip && this.cb.onTip) {
@@ -709,6 +717,10 @@ export class ShrimpSurvivorGame {
     }
     this.captureState = null;
     this.mode = 'playing';
+    sound.setBgmTrack(this.boss ? 'boss' : 'play', {
+      stageIdx: this.stageIdx,
+      enraged: this.boss ? this.boss.hp < this.boss.maxHp * 0.55 : false,
+    });
     this.invulnTimer = Math.max(this.invulnTimer, invulnSec);
     if (this.shrimp.escapeBurst) this.speedBoostTimer = Math.max(this.speedBoostTimer, 3.0);
     this.escapesCount += 1;
@@ -751,6 +763,8 @@ export class ShrimpSurvivorGame {
     const isNew = unlockEnding(endingId);
     const totalCoins = addCoins(this.runCoins);
     recordRunStats({ distance: this.distance, time: this.runTime, escapes: this.escapesCount });
+    sound.setBgmTrack('none');
+    sound.playEndingJingle();
     sound.playEndingSfx(endingId);
 
     this.cb.onEnding({
@@ -777,6 +791,7 @@ export class ShrimpSurvivorGame {
     addCoins(this.runCoins);
     markStageCleared(this.stageIdx);
     recordRunStats({ distance: this.distance, time: this.runTime, escapes: this.escapesCount });
+    sound.setBgmTrack('none');
     sound.playVictory();
     this.cb.onVictory({
       stageName: this.stage.name,
@@ -813,6 +828,7 @@ export class ShrimpSurvivorGame {
     this.shownEnrageTip = false;
     this.env.setBossMood(true);
     sound.playBossWarning();
+    sound.setBgmTrack('boss', { stageIdx: this.stageIdx, enraged: false });
     this.cb.onBossWarning(bCfg.name);
     if (this.cb.onTip) {
       this.cb.onTip('⚔️ Boss 現身！吃「🌟金色反擊泡泡」、呼叫同伴或施放技能把 Boss 血條歸零！', 6000);
@@ -1153,6 +1169,7 @@ export class ShrimpSurvivorGame {
       const enraged = this.boss.hp < this.boss.maxHp * 0.55;
       if (enraged && !this.shownEnrageTip) {
         this.shownEnrageTip = true;
+        sound.setBossEnraged(true);
         if (this.cb.onTip) {
           this.cb.onTip('🔥 Boss 暴怒啦！攻擊變猛了，小心閃避並繼續反擊！', 4200);
         }
