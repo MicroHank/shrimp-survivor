@@ -410,13 +410,13 @@ body.chef-mode-active #game-canvas {
 }
 
 .mode-card-name {
-  font-size: clamp(15px, 2.5vw, 18px);
+  font-size: clamp(17px, 2.8vw, 22px);
   font-weight: 900;
   color: #fff;
 }
 
 .mode-card-desc {
-  font-size: clamp(11px, 1.9vw, 13px);
+  font-size: clamp(13px, 2vw, 15px);
   font-weight: 700;
   color: rgba(232, 248, 255, 0.88);
 }
@@ -664,10 +664,10 @@ body.chef-mode-active #game-canvas {
   backdrop-filter: blur(10px);
 }
 
-.selected-shrimp-pill > span { font-size: 36px; }
+.selected-shrimp-pill > span { font-size: 40px; }
 .pill-info { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.3; }
-.pill-info strong { font-size: 20px; color: #fff; }
-.pill-info span { font-size: 15px; color: var(--accent-aqua); font-weight: 800; }
+.pill-info strong { font-size: 24px; color: #fff; }
+.pill-info span { font-size: 17px; color: var(--accent-aqua); font-weight: 800; }
 
 .stage-switcher {
   display: inline-flex;
@@ -719,8 +719,8 @@ body.chef-mode-active #game-canvas {
   border-color: var(--accent-gold);
 }
 
-.stage-current-btn strong { font-size: 19px; color: #fff; }
-.stage-current-btn span { font-size: 14px; color: var(--accent-gold); font-weight: 800; }
+.stage-current-btn strong { font-size: 22px; color: #fff; }
+.stage-current-btn span { font-size: 16px; color: var(--accent-gold); font-weight: 800; }
 
 /* Stage Selection Grid Modal (10 Stages) */
 .stage-grid {
@@ -2428,20 +2428,20 @@ body.chef-mode-active #game-canvas {
   .battle-record-pill { font-size: 12px; padding: 3px 10px; }
   .mode-cards-grid { gap: 7px; }
   .mode-card-btn { min-height: 76px; padding: 9px 4px; border-radius: 14px; }
-  .mode-card-icon { font-size: 24px; }
-  .mode-card-name { font-size: 13px; }
-  .mode-card-desc { font-size: 10px; }
+  .mode-card-icon { font-size: 26px; }
+  .mode-card-name { font-size: 16px; line-height: 1.18; }
+  .mode-card-desc { font-size: 12px; }
 
   .selected-banner { flex-direction: column; align-items: stretch; gap: 8px; }
   .selected-shrimp-pill { justify-content: center; padding: 8px 12px; border-radius: 14px; }
-  .selected-shrimp-pill > span { font-size: 28px; }
-  .pill-info strong { font-size: 16px; }
-  .pill-info span { font-size: 12px; }
+  .selected-shrimp-pill > span { font-size: 32px; }
+  .pill-info strong { font-size: 20px; }
+  .pill-info span { font-size: 14px; }
   .stage-switcher { width: 100%; justify-content: space-between; gap: 6px; }
-  .stage-arrow-btn { width: 42px; height: 48px; font-size: 18px; border-radius: 12px; }
-  .stage-current-btn { flex: 1; min-height: 48px; padding: 6px 10px; border-radius: 12px; }
-  .stage-current-btn strong { font-size: 15px; }
-  .stage-current-btn span { font-size: 11px; }
+  .stage-arrow-btn { width: 42px; height: 54px; font-size: 18px; border-radius: 12px; }
+  .stage-current-btn { flex: 1; min-height: 54px; padding: 6px 10px; border-radius: 12px; }
+  .stage-current-btn strong { font-size: 19px; }
+  .stage-current-btn span { font-size: 13px; }
 
   .btn-xl { width: 100%; padding: 14px 18px; font-size: 20px; border-radius: 18px; }
 
