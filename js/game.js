@@ -305,9 +305,14 @@ export class ShrimpSurvivorGame {
     this.garlicTimer = 0;
     this.garlicTick = 0;
     this.magnetBoostTimer = 0;
-    this.eventCooldown = 28;
+    this.eventCooldown = 15;
     this.activeEvent = null;
     this.eventCoinTimer = 0;
+    this.eventActionTimer = 0;
+    this.goldenPrawn = null;
+    this.geysers = [];
+    this.glassSlaps = [];
+    this.chefGoldenSpawned = false;
     this.bossAttackTimer = 1.8;
     this.counterOrbTimer = 2.6;
     this.shownCaptureTip = false;
@@ -358,6 +363,9 @@ export class ShrimpSurvivorGame {
     this.fxRings = [];
     this.beams = [];
     this.decoys = [];
+    this.goldenPrawn = null;
+    this.geysers = [];
+    this.glassSlaps = [];
     this.mpShrimps = [];
     this.mpChefs = [];
     this.mpLatestSnap = null;
@@ -832,7 +840,7 @@ export class ShrimpSurvivorGame {
   }
 
   gainCoins(amount, srcPos = this.pos) {
-    const evMult = this.activeEvent && this.activeEvent.id === 'tour_group' ? 2.0 : 1.0;
+    const evMult = this.activeEvent && (this.activeEvent.id === 'tour_group' || this.activeEvent.id === 'beer_spill') ? 2.0 : 1.0;
     const gain = Math.max(1, Math.round(amount * this.coinMult * evMult * (1 + (this.upgrades.feast || 0) * 0.25)));
     this.runCoins += gain;
     this.floatText(srcPos, `+${gain} 🪙`, 'coin');
@@ -1688,6 +1696,15 @@ export class ShrimpSurvivorGame {
         this.spawnCollectible('power_star');
       }
 
+      // Golden Prawn cameo during Chef Mode!
+      if (!this.chefGoldenSpawned && this.timeLeft <= 42) {
+        this.chefGoldenSpawned = true;
+        this.spawnGoldenPrawn();
+        if (this.cb.onTip) {
+          this.cb.onTip('✨ 黃金明蝦亂入！撈到／炸到牠直接 +150 🪙！', 4800);
+        }
+      }
+
       this.chefReticle.visible = true;
       this.chefReticle.rotation.z = this.time * 1.4;
       this.chefReticleDot.scale.setScalar(1 + Math.sin(this.time * 8) * 0.16);
@@ -1695,6 +1712,7 @@ export class ShrimpSurvivorGame {
       this.updateHazards(dt);
       this.updateCollectibles(dt, 9.5);
       this.updateAiRivals(dt);
+      this.updateTankEventEntities(dt);
       this.updateEffects(dt);
 
       this.camera.position.set(
@@ -1712,36 +1730,10 @@ export class ShrimpSurvivorGame {
       this.distance += fwdSpeed * dt * 0.65;
       if (this.runMode === 'battle') {
         this.updateSmartChefAI(dt);
+        this.updateTankEvents(dt);
       } else if (!this.boss) {
         this.timeLeft = Math.max(0, this.timeLeft - dt);
-        // Tank random event lifecycle
-        if (this.activeEvent) {
-          this.activeEvent.timeLeft -= dt;
-          if (this.activeEvent.id === 'tour_group') {
-            this.eventCoinTimer -= dt;
-            if (this.eventCoinTimer <= 0) {
-              this.eventCoinTimer = 0.55;
-              this.spawnCollectible('coin');
-            }
-          }
-          if (this.activeEvent.timeLeft <= 0) {
-            this.activeEvent = null;
-            this.env.setEventMood(null);
-            this.eventCooldown = 34 + Math.random() * 10;
-          }
-        } else {
-          this.eventCooldown -= dt;
-          if (this.eventCooldown <= 0 && this.timeLeft > 16) {
-            const ev = TANK_EVENTS[Math.floor(Math.random() * TANK_EVENTS.length)];
-            this.activeEvent = { ...ev, timeLeft: ev.duration };
-            this.eventCoinTimer = 0.4;
-            this.env.setEventMood(ev.id);
-            sound.playEventAlert();
-            if (this.cb.onTip) {
-              this.cb.onTip(`${ev.title} ${ev.desc}`, 4200);
-            }
-          }
-        }
+        this.updateTankEvents(dt);
         if (this.timeLeft <= 0) {
           this.spawnBoss();
         }
@@ -1827,6 +1819,9 @@ export class ShrimpSurvivorGame {
     if (mag > 0) {
       ix /= mag;
       iy /= mag;
+    }
+    if (this.activeEvent && this.activeEvent.id === 'beer_spill') {
+      ix = -ix;
     }
 
     const moveSpd =
@@ -1992,6 +1987,7 @@ export class ShrimpSurvivorGame {
       this.updateNpcShrimps(dt, fwdSpeed);
       this.updateBackgroundCaptures(dt);
     }
+    this.updateTankEventEntities(dt);
     this.updateEffects(dt);
 
     // Camera follows subtly (elevated lookAt so humans above the water surface stay in view)
@@ -2193,6 +2189,19 @@ export class ShrimpSurvivorGame {
                 this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
               }
             }
+            // Chef Mode bonus hit on Golden Prawn!
+            if (this.runMode === 'chef' && this.goldenPrawn) {
+              const gd = Math.hypot(this.goldenPrawn.pos.x - h.targetX, this.goldenPrawn.pos.y - h.targetY);
+              if (gd < h.radius + 1.05) {
+                this.gainCoins(150, this.goldenPrawn.pos);
+                this.chefEnergy = this.chefMaxEnergy;
+                this.spawnRingFX(this.goldenPrawn.pos, 0xffdf40, 6.2, 0.52);
+                this.floatText(this.goldenPrawn.pos, '✨ 抓到黃金明蝦! +150🪙', 'escape');
+                sound.playVictory();
+                this.worldGroup.remove(this.goldenPrawn.mesh);
+                this.goldenPrawn = null;
+              }
+            }
             // Damage bomb hits AI rivals in Battle & Chef Mode
             if (this.runMode === 'battle' || this.runMode === 'chef') {
               for (const ai of this.aiRivals) {
@@ -2222,6 +2231,20 @@ export class ShrimpSurvivorGame {
                 this.rewardDodge(true, new THREE.Vector3(h.targetX, h.targetY, 0));
               } else {
                 this.rewardDodge(false, new THREE.Vector3(h.targetX, h.targetY, 0));
+              }
+            }
+
+            // Chef Mode bonus catch on Golden Prawn!
+            if (this.runMode === 'chef' && this.goldenPrawn) {
+              const gd = Math.hypot(this.goldenPrawn.pos.x - h.targetX, this.goldenPrawn.pos.y - h.targetY);
+              if (gd < h.radius + 1.1) {
+                this.gainCoins(150, this.goldenPrawn.pos);
+                this.chefEnergy = this.chefMaxEnergy;
+                this.spawnRingFX(this.goldenPrawn.pos, 0xffdf40, 6.2, 0.52);
+                this.floatText(this.goldenPrawn.pos, '✨ 撈到黃金明蝦! +150🪙', 'escape');
+                sound.playVictory();
+                this.worldGroup.remove(this.goldenPrawn.mesh);
+                this.goldenPrawn = null;
               }
             }
 
@@ -3001,8 +3024,11 @@ export class ShrimpSurvivorGame {
         ai.vel.x = THREE.MathUtils.lerp(ai.vel.x, (dxG / dG) * spd, dt * steerRate);
         ai.vel.y = THREE.MathUtils.lerp(ai.vel.y, (dyG / dG) * spd, dt * steerRate);
 
-        // Apply knockback decay
-        ai.pos.x = THREE.MathUtils.clamp(ai.pos.x + (ai.vel.x + ai.kbX) * dt, BOUNDS.minX, BOUNDS.maxX);
+        // Apply knockback decay (+ drunk wobble during Beer Spill event)
+        const drunkWobble = this.activeEvent && this.activeEvent.id === 'beer_spill'
+          ? Math.sin(this.time * 4.2 + ai.phase) * 2.2
+          : 0;
+        ai.pos.x = THREE.MathUtils.clamp(ai.pos.x + (ai.vel.x + ai.kbX + drunkWobble) * dt, BOUNDS.minX, BOUNDS.maxX);
         ai.pos.y = THREE.MathUtils.clamp(ai.pos.y + (ai.vel.y + ai.kbY) * dt, BOUNDS.minY, BOUNDS.maxY);
         ai.kbX *= Math.max(0, 1 - dt * 5.2);
         ai.kbY *= Math.max(0, 1 - dt * 5.2);
@@ -3157,11 +3183,256 @@ export class ShrimpSurvivorGame {
         this.magnetBoostTimer > 0 ? { icon: '🧲', label: `${this.magnetBoostTimer.toFixed(1)}s` } : null,
         this.burnTimer > 0 ? { icon: '🔥', label: '灼燒' } : null,
         this.slowTimer > 0 ? { icon: '🧂', label: '減速' } : null,
+        this.activeEvent && this.activeEvent.id === 'beer_spill' ? { icon: '🍺', label: '左右反轉' } : null,
       ].filter(Boolean),
       activeEvent: this.activeEvent ? { title: this.activeEvent.title, desc: this.activeEvent.desc, timeLeft: Math.ceil(this.activeEvent.timeLeft) } : null,
       boss: this.boss ? { name: this.boss.name, hp: this.boss.hp, maxHp: this.boss.maxHp } : null,
       isCaptured: this.mode === 'captured',
     });
+  }
+
+  // =========================================================================
+  // Night-Market Random Tank Events & Dynamic Entities
+  // =========================================================================
+
+  updateTankEvents(dt) {
+    if (this.activeEvent) {
+      this.activeEvent.timeLeft -= dt;
+      if (this.activeEvent.id === 'tour_group') {
+        this.eventCoinTimer -= dt;
+        if (this.eventCoinTimer <= 0) {
+          this.eventCoinTimer = 0.55;
+          this.spawnCollectible('coin');
+        }
+      } else if (this.activeEvent.id === 'kid_slap') {
+        this.eventActionTimer -= dt;
+        if (this.eventActionTimer <= 0) {
+          this.eventActionTimer = 2.6;
+          const sx = BOUNDS.minX + 1.2 + Math.random() * (BOUNDS.maxX - BOUNDS.minX - 2.4);
+          const sy = BOUNDS.minY + 0.7 + Math.random() * (BOUNDS.maxY - BOUNDS.minY - 1.4);
+          this.spawnGlassSlap(sx, sy);
+        }
+      }
+      if (this.activeEvent.timeLeft <= 0) {
+        this.endTankEvent();
+      }
+    } else {
+      this.eventCooldown -= dt;
+      const canTrigger = this.runMode === 'battle' || this.timeLeft > 14;
+      if (this.eventCooldown <= 0 && canTrigger) {
+        const ev = TANK_EVENTS[Math.floor(Math.random() * TANK_EVENTS.length)];
+        this.startTankEvent(ev);
+      }
+    }
+  }
+
+  startTankEvent(ev) {
+    this.activeEvent = { ...ev, timeLeft: ev.duration };
+    this.eventCoinTimer = 0.4;
+    this.eventActionTimer = 0.8;
+    this.env.setEventMood(ev.id);
+    sound.playEventAlert();
+    if (this.cb.onTip) {
+      this.cb.onTip(`${ev.title} ${ev.desc}`, 4400);
+    }
+    if (ev.id === 'golden_prawn') {
+      this.spawnGoldenPrawn();
+    } else if (ev.id === 'bubble_geyser') {
+      this.spawnBubbleGeysers();
+    } else if (ev.id === 'beer_spill') {
+      this.floatText(this.pos, '🍺 左右反轉！金幣x2!', 'boss');
+    }
+  }
+
+  endTankEvent() {
+    this.activeEvent = null;
+    this.env.setEventMood(null);
+    for (const g of this.geysers) {
+      this.worldGroup.remove(g.mesh);
+    }
+    this.geysers = [];
+    if (this.goldenPrawn) {
+      this.worldGroup.remove(this.goldenPrawn.mesh);
+      this.goldenPrawn = null;
+    }
+    this.eventCooldown = 19 + Math.random() * 8;
+  }
+
+  spawnGoldenPrawn() {
+    if (this.goldenPrawn) {
+      this.worldGroup.remove(this.goldenPrawn.mesh);
+      this.goldenPrawn = null;
+    }
+    const mesh = createShrimpMesh('thai', 1.85, 'cape');
+    mesh.traverse((o) => {
+      if (o.isMesh && o.material && o.material.color) {
+        o.material = o.material.clone();
+        o.material.color.setHex(0xffd43b);
+        if (o.material.emissive) o.material.emissive.setHex(0x6b4400);
+      }
+    });
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const pos = new THREE.Vector3(dir < 0 ? 7.2 : -7.2, 2.2 + Math.random() * 1.4, 0);
+    mesh.position.copy(pos);
+    this.worldGroup.add(mesh);
+    this.goldenPrawn = { mesh, pos, dir, hitsLeft: 5, hitCd: 0, phase: Math.random() * Math.PI * 2 };
+    this.spawnRingFX(pos, 0xffdf40, 4.8, 0.5);
+  }
+
+  spawnGlassSlap(x, y) {
+    const grp = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffd2b8,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 12), mat);
+    palm.scale.set(1.0, 1.05, 0.16);
+    grp.add(palm);
+    const fSpecs = [
+      [-0.78, 0.85, 0.24, 0.55, 0.25],
+      [-0.36, 1.25, 0.24, 0.68, 0.1],
+      [0.08, 1.32, 0.25, 0.72, -0.04],
+      [0.52, 1.18, 0.23, 0.62, -0.18],
+      [-1.08, 0.05, 0.26, 0.52, 0.75],
+    ];
+    for (const [fx, fy, fr, fh, rz] of fSpecs) {
+      const f = new THREE.Mesh(new THREE.CapsuleGeometry(fr, fh, 6, 8), mat);
+      f.position.set(fx, fy, 0);
+      f.rotation.z = rz;
+      f.scale.z = 0.25;
+      grp.add(f);
+    }
+    grp.position.set(x, y, 1.4);
+    this.worldGroup.add(grp);
+    this.glassSlaps.push({ mesh: grp, mat, age: 0, dur: 0.85 });
+
+    const slapPos = new THREE.Vector3(x, y, 0);
+    this.spawnRingFX(slapPos, 0xffffff, 6.2, 0.45);
+    this.shakeAmt = Math.max(this.shakeAmt, 0.58);
+    sound.playCaptureSnap();
+    const lines = ['🖐️ 啪!! 媽媽你看大蝦子!!', '🖐️ 啪!! 賣吵啦屁孩!!'];
+    this.floatText(slapPos, lines[Math.floor(Math.random() * lines.length)], 'boss');
+
+    // Blast player and nearby AI shrimps away from the slap!
+    if (this.runMode !== 'chef') {
+      const pdx = this.pos.x - x;
+      const pdy = this.pos.y - y;
+      const pd = Math.hypot(pdx, pdy);
+      if (pd < 4.6) {
+        const nx = pd > 0.05 ? pdx / pd : (Math.random() < 0.5 ? -1 : 1);
+        const ny = pd > 0.05 ? pdy / pd : 0.4;
+        this.vel.x += nx * 13.5;
+        this.vel.y += ny * 9.5;
+      }
+    }
+    for (const ai of this.aiRivals) {
+      if (ai.state !== 'alive') continue;
+      const dx = ai.pos.x - x;
+      const dy = ai.pos.y - y;
+      const d = Math.hypot(dx, dy);
+      if (d < 4.6 && d > 0.01) {
+        ai.kbX += (dx / d) * 14.0;
+        ai.kbY += (dy / d) * 10.0;
+      }
+    }
+  }
+
+  spawnBubbleGeysers() {
+    for (const g of this.geysers) {
+      this.worldGroup.remove(g.mesh);
+    }
+    this.geysers = [];
+    [-2.8, 2.8].forEach((gx) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0x62f6ff,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.92, 6.2, 16, 1, true), mat);
+      mesh.position.set(gx, 3.1, 0);
+      this.worldGroup.add(mesh);
+      this.geysers.push({ mesh, x: gx, boostCd: 0 });
+    });
+  }
+
+  updateTankEventEntities(dt) {
+    // 1. Golden Giant Prawn
+    if (this.goldenPrawn) {
+      const gp = this.goldenPrawn;
+      gp.hitCd = Math.max(0, gp.hitCd - dt);
+      gp.pos.x += gp.dir * (gp.hitsLeft <= 0 ? 11.5 : 2.35) * dt;
+      gp.pos.y = 2.6 + Math.sin(this.time * 2.4 + gp.phase) * 1.15;
+      gp.mesh.position.copy(gp.pos);
+      gp.mesh.rotation.y = gp.dir > 0 ? Math.PI * 0.48 : -Math.PI * 0.48;
+      animateShrimp(gp.mesh, this.time + gp.phase, 1.8, 0);
+
+      if (this.runMode !== 'chef' && this.mode === 'playing' && gp.hitsLeft > 0 && gp.hitCd <= 0) {
+        if (Math.hypot(this.pos.x - gp.pos.x, this.pos.y - gp.pos.y) < 1.65) {
+          gp.hitCd = 0.45;
+          gp.hitsLeft -= 1;
+          this.gainCoins(18, gp.pos);
+          this.gainXP(20, gp.pos);
+          this.spawnRingFX(gp.pos, 0xffdf40, 4.4, 0.38);
+          for (let k = 0; k < 2; k++) {
+            const c = this.spawnCollectible('coin');
+            if (c) c.mesh.position.set(gp.pos.x + (Math.random() - 0.5) * 1.8, gp.pos.y + (Math.random() - 0.5) * 1.2, -3.5);
+          }
+          if (gp.hitsLeft <= 0) {
+            this.floatText(gp.pos, '✨ 噴光閃人囉！', 'dodge');
+          }
+        }
+      }
+
+      if (Math.abs(gp.pos.x) > 8.2) {
+        if (gp.hitsLeft > 0) {
+          gp.dir = -gp.dir;
+        } else {
+          this.worldGroup.remove(gp.mesh);
+          this.goldenPrawn = null;
+        }
+      }
+    }
+
+    // 2. Underwater Bubble Geysers
+    for (const g of this.geysers) {
+      g.boostCd = Math.max(0, g.boostCd - dt);
+      g.mesh.rotation.y += dt * 4.2;
+      const pulse = 1 + Math.sin(this.time * 7 + g.x) * 0.1;
+      g.mesh.scale.set(pulse, 1, pulse);
+
+      if (this.runMode !== 'chef' && this.mode === 'playing' && g.boostCd <= 0) {
+        if (Math.abs(this.pos.x - g.x) < 0.95) {
+          g.boostCd = 0.9;
+          this.vel.y = Math.max(this.vel.y, 12.5);
+          this.speedBoostTimer = Math.max(this.speedBoostTimer, 1.5);
+          this.spawnRingFX(this.pos, 0x5efce8, 3.8, 0.34);
+          this.floatText(this.pos, '💨 氣流衝刺！', 'dodge');
+        }
+      }
+      for (const ai of this.aiRivals) {
+        if (ai.state === 'alive' && Math.abs(ai.pos.x - g.x) < 0.9) {
+          ai.kbY += 16 * dt;
+        }
+      }
+    }
+
+    // 3. Glass Slap Handprint Decals
+    for (let i = this.glassSlaps.length - 1; i >= 0; i--) {
+      const s = this.glassSlaps[i];
+      s.age += dt;
+      const pct = s.age / s.dur;
+      s.mat.opacity = Math.max(0, 0.72 * (1 - pct));
+      s.mesh.scale.setScalar(1 + pct * 0.25);
+      if (pct >= 1) {
+        this.worldGroup.remove(s.mesh);
+        s.mat.dispose();
+        this.glassSlaps.splice(i, 1);
+      }
+    }
   }
 
   // =========================================================================

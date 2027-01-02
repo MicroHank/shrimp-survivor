@@ -342,6 +342,7 @@ export class TankEnvironment {
   setEventMood(eventId) {
     this.activeEventId = eventId || null;
     const p = this.savedPalette;
+    const fogD = this.isPortraitFog ? 0.015 : 0.022;
     if (this.activeEventId === 'blackout') {
       this.scene.background = new THREE.Color(0x02060c);
       this.scene.fog = new THREE.FogExp2(0x02060c, 0.048);
@@ -349,10 +350,19 @@ export class TankEnvironment {
       this.dirLight.intensity = 0.22;
       this.overheadLight.intensity = 4;
       this.playerSpotLight.intensity = 34;
+    } else if (this.activeEventId === 'beer_spill') {
+      this.scene.background = new THREE.Color(0x472d08);
+      this.scene.fog = new THREE.FogExp2(0x472d08, fogD);
+      this.hemiLight.color.setHex(0xffe69c);
+      this.hemiLight.intensity = 1.25;
+      this.dirLight.intensity = 1.4;
+      this.overheadLight.intensity = 32;
+      this.playerSpotLight.intensity = 0;
     } else {
       if (p) {
         this.scene.background = new THREE.Color(p.bg);
-        this.scene.fog = new THREE.FogExp2(p.fog, 0.022);
+        this.scene.fog = new THREE.FogExp2(p.fog, fogD);
+        this.hemiLight.color.setHex(p.ambient);
       }
       this.hemiLight.intensity = 1.05;
       this.dirLight.intensity = 1.25;
@@ -388,7 +398,7 @@ export class TankEnvironment {
       }
     }
 
-    const bubbleMult = this.activeEventId === 'aerator_surge' ? 3.2 : 1.0;
+    const bubbleMult = this.activeEventId === 'aerator_surge' ? 3.2 : this.activeEventId === 'beer_spill' ? 2.5 : 1.0;
     for (const b of this.bubbles) {
       b.position.y += b.userData.rise * bubbleMult * dt;
       b.position.z += forwardSpeed * 0.65 * dt;

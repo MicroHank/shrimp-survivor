@@ -847,6 +847,30 @@ export const TANK_EVENTS = [
     desc: '強勁氣泡把你往上頂！泳速 +15%！',
     duration: 13,
   },
+  {
+    id: 'beer_spill',
+    title: '🍺 客人手滑倒啤酒！',
+    desc: '醉蝦派對！左右方向反轉，但金幣雙倍！',
+    duration: 9,
+  },
+  {
+    id: 'kid_slap',
+    title: '🖐️ 屁孩狂拍魚缸玻璃！',
+    desc: '小心玻璃震波把全場蝦子震飛！',
+    duration: 11,
+  },
+  {
+    id: 'golden_prawn',
+    title: '✨ 黃金巨無霸明蝦亂入！',
+    desc: '快去撞牠狂噴金幣雨！',
+    duration: 12,
+  },
+  {
+    id: 'bubble_geyser',
+    title: '💨 水底噴射氣流柱啟動！',
+    desc: '游進水柱立刻噴射衝刺！',
+    duration: 13,
+  },
 ];
 
 export const POWERUPS = [
